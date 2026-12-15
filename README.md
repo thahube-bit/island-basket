@@ -10,6 +10,10 @@ In the Worker's **Settings → Variables and Secrets**, add `SHOP_OWNER_EMAIL` a
 
 Open **Owner → Settings** to enter the shop name, bank account, support contact, and delivery or pickup options. Then open **Inventory** to add your products and opening quantities. Checkout remains unavailable until bank details are configured.
 
+## Recover an existing owner account
+
+Add `SHOP_OWNER_RESET_PASSWORD` as a Production runtime secret with a fresh password of at least 12 characters, then deploy. Sign in using the configured owner email and that password. The first matching sign-in replaces the saved owner password and signs out older sessions. Remove the recovery secret after signing in. The replacement password stays active.
+
 ## Order flow
 
 Checkout reserves stock. A customer uploads a bank-transfer slip and the owner compares it with the incoming credit. Approval records the bank transaction reference and deducts the stock in the same database transaction. An unpaid order's reservation expires on the next API request after its deadline. Orders under payment review keep their reservations.

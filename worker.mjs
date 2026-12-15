@@ -70,6 +70,7 @@ CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY,order_id TEXT,actor INT
 CREATE TABLE IF NOT EXISTS movements(id INTEGER PRIMARY KEY,product_id INTEGER,actor INTEGER,delta INTEGER,reason TEXT,order_id TEXT,created TEXT);
 CREATE TABLE IF NOT EXISTS slip_chunks(slip_id INTEGER,part INTEGER,bytes BLOB,PRIMARY KEY(slip_id,part));
 CREATE TABLE IF NOT EXISTS auth_attempts(key TEXT PRIMARY KEY,count INTEGER,expires TEXT);
+CREATE TABLE IF NOT EXISTS owner_recovery(credential_hash TEXT PRIMARY KEY,used_at TEXT);
 CREATE INDEX IF NOT EXISTS orders_owner ON orders(user_id);
 CREATE INDEX IF NOT EXISTS orders_expiry ON orders(status,deadline);
 `);
@@ -322,6 +323,23 @@ CREATE INDEX IF NOT EXISTS orders_expiry ON orders(status,deadline);
     })().finally(()=>{bootstrap=null;}));
   }
 
+  async function recoverOwner(email,password){
+    const recovery=env.SHOP_OWNER_RESET_PASSWORD;
+    if(!recovery||recovery.length<12||email!==clean(env.SHOP_OWNER_EMAIL,254).toLowerCase())return;
+    const marker=digest(encode([env.SHOP_OWNER_PASSWORD,recovery]));
+    if(!timingSafeEqual(Buffer.from(digest(recovery)),Buffer.from(digest(password)))||
+        one('SELECT 1 FROM owner_recovery WHERE credential_hash=?',marker))return;
+    const owner=one("SELECT id FROM users WHERE email=? AND role='owner'",email);
+    if(!owner)return;
+    const passwordHash=await hash(password);
+    transaction(()=>{
+      if(one('SELECT 1 FROM owner_recovery WHERE credential_hash=?',marker))return;
+      run("UPDATE users SET password=? WHERE id=? AND role='owner'",passwordHash,owner.id);
+      run('DELETE FROM sessions WHERE user_id=?',owner.id);
+      run('INSERT INTO owner_recovery VALUES(?,?)',marker,now());
+    });
+  }
+
   return async request=>{
     const url=new URL(request.url);
     const route=url.pathname, method=request.method;
@@ -349,7 +367,9 @@ CREATE INDEX IF NOT EXISTS orders_expiry ON orders(status,deadline);
           check(typeof data.password==='string'&&data.password.length>=8&&data.password.length<=128,'Use an 8–128 character password');
           if(route==='/api/login'){
             await ensureOwner();
-            const account=one('SELECT password FROM users WHERE email=?',clean(data.email,254).toLowerCase());
+            const email=clean(data.email,254).toLowerCase();
+            await recoverOwner(email,data.password);
+            const account=one('SELECT password FROM users WHERE email=?',email);
             const candidate=await hash(data.password,account?.password.split(':')[0]||secret());
             if(account&&timingSafeEqual(Buffer.from(candidate),Buffer.from(account.password)))data.verifiedHash=account.password;
           }else{
