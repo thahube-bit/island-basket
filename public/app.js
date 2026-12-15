@@ -1,0 +1,227 @@
+const find = selector => document.querySelector(selector);
+const escape = value => String(value??'').replace(/[&<>"']/g, char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+const money = cents => 'MVR '+(cents/100).toLocaleString('en-MV',{minimumFractionDigits:2,maximumFractionDigits:2});
+const date = time => time?new Date(time).toLocaleString('en-GB',{timeZone:'Indian/Maldives',dateStyle:'medium',timeStyle:'short'}):'';
+const day = time => new Intl.DateTimeFormat('sv-SE',{timeZone:'Indian/Maldives'}).format(new Date(time));
+let shop, admin, order, category='', query='', available=false, tab='Overview', adminQuery='', statusFilter='', from='', to='';
+let cart=JSON.parse(localStorage.getItem('island-cart')||'{}');
+let checkoutKey=null, toastTimer;
+const pending=['Awaiting Payment','Payment Needs Correction'];
+const dialogs=find('#dialog');
+const icons={'Groceries':'◈','Fresh food':'✿','Household':'⌂','Personal care':'✦'};
+const field=(label,name,value='',type='text',extra='')=>`<label>${label}<input name="${name}" type="${type}" value="${escape(value)}" ${extra}></label>`;
+const checkbox=(label,name,checked)=>`<label class="check"><input type="checkbox" name="${name}" ${checked?'checked':''}>${label}</label>`;
+const badge=status=>`<span class="badge ${['Completed','Processing'].includes(status)?'green':''}">${escape(status)}</span>`;
+const photo=p=>/^https:\/\/|^data:image\//i.test(p.photo||'')?`<img src="${escape(p.photo)}" alt="${escape(p.name)}" loading="lazy">`:`<span aria-hidden="true">${escape(p.photo||'🛍️')}</span>`;
+function notify(message){clearTimeout(toastTimer);find('#notice').textContent=message;toastTimer=setTimeout(()=>find('#notice').textContent='',4500);}
+async function api(path,data){
+  const response=await fetch('/api/'+path,data===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+  const result=await response.json();
+  if(!response.ok)throw Error(result.error||'Request failed');
+  return result;
+}
+const refresh=async()=>{shop=await api('shop');};
+const route=()=>location.hash.slice(1)||'shop';
+function go(page){if(route()===page)renderPage();else location.hash=page;}
+function persist(){localStorage.setItem('island-cart',JSON.stringify(cart));checkoutKey=null;}
+function dialog(content){dialogs.innerHTML='<button class="close" data-do="close" aria-label="Close">×</button>'+content;if(!dialogs.open)dialogs.showModal();}
+function heading(title,subtitle=''){return `<div class="page-title"><h1>${escape(title)}</h1>${subtitle?`<p>${escape(subtitle)}</p>`:''}</div>`;}
+function header(){
+  const count=Object.values(cart).reduce((a,b)=>a+b,0);
+  find('#header').innerHTML=`<div class="top"><div class="wrap top-inner"><span>⌖ &nbsp; ${escape(shop.settings.island)}, Maldives</span><span>Prices in MVR</span></div></div>
+    <div class="wrap nav"><a href="#shop" class="brand"><span class="brand-icon">▦</span>${escape(shop.settings.name)}</a>
+    <form id="search" class="search"><input aria-label="Search products" name="query" placeholder="Search products" value="${escape(query)}"><button aria-label="Search">⌕</button></form>
+    <nav aria-label="Main navigation"><a href="#orders">Orders</a><a href="#account">${shop.user?'Account':'Sign in'}</a>${shop.user?.role==='owner'?'<a href="#owner">Owner</a>':''}<a class="cart-link" href="#cart">Cart <b>${count}</b></a></nav></div>`;
+  find('#footer').innerHTML=`<div class="wrap footer-inner"><strong>${escape(shop.settings.name)}</strong><span>${escape(shop.settings.island)} · Maldives</span>${shop.settings.support?`<span>Shop support · ${escape(shop.settings.support)}</span>`:''}</div>`;
+}
+function storefront(){
+  const categories=[...new Set(shop.products.map(p=>p.category))].sort();
+  const needle=query.trim().toLowerCase();
+  const filtered=shop.products.filter(p=>(!category||p.category===category)&&(!available||p.available>0)&&[p.name,p.description,p.category,p.variant,p.sku].some(s=>String(s||'').toLowerCase().includes(needle)));
+  return `<section class="hero"><div><span class="eyebrow">SHOP LOCAL · ${escape(shop.settings.island.toUpperCase())}</span><h1>Everyday essentials,<br>close to home.</h1><p>Shop your island favourites and choose how to receive your order at checkout.</p><button class="primary" data-do="browse">Browse products <span>↗</span></button></div><div class="hero-art" aria-hidden="true"><div class="sun"></div><div class="basket">🧺</div><span class="fruit one">🥥</span><span class="fruit two">🍊</span><span class="fruit three">🍌</span></div></section>
+  <div class="section-head" id="catalog"><div><h2>Shop by category</h2></div></div>
+  <div class="chips">${['',...categories].map(c=>`<button class="chip ${category===c?'selected':''}" data-do="category" data-value="${escape(c)}"><span>${icons[c]||'▦'}</span>${escape(c||'All products')}</button>`).join('')}</div>
+  <div class="section-head"><div><h2>${escape(needle?'Search results':category||'All products')}</h2><p>${filtered.length} ${filtered.length===1?'product':'products'}</p></div><button class="chip ${available?'selected':''}" data-do="available">In stock only</button></div>
+  <div class="grid">${filtered.map(p=>`<article class="product"><button class="product-photo" data-do="product" data-id="${p.id}" aria-label="View ${escape(p.name)}">${photo(p)}${p.featured?'<span class="featured">Featured</span>':''}</button><div class="product-info"><small>${escape(p.category)}</small><button class="product-name" data-do="product" data-id="${p.id}">${escape(p.name)}</button><p>${escape([p.variant,p.unit].filter(Boolean).join(' · '))}</p><div class="product-bottom"><strong>${money(p.price)}</strong><button class="add" data-do="add" data-id="${p.id}" aria-label="Add ${escape(p.name)} to cart" ${p.available?'':'disabled'}>+</button></div>${p.available?'':'<small>Out of stock</small>'}</div></article>`).join('')}</div>
+  ${filtered.length?'':'<div class="panel empty">No products match your search.</div>'}`;
+}
+function product(id){
+  const p=shop.products.find(p=>p.id===id);
+  const variants=shop.products.filter(item=>item.name===p.name&&item.id!==p.id);
+  dialog(`<div class="product-photo detail-photo">${photo(p)}</div><h2>${escape(p.name)}</h2><p>${escape([p.variant,p.unit].filter(Boolean).join(' · '))}</p><p>${escape(p.description)}</p>
+    ${variants.length?`<div class="chips">${variants.map(v=>`<button class="chip" data-do="product" data-id="${v.id}">${escape(v.variant||v.unit||v.sku)}</button>`).join('')}</div>`:''}
+    <p><strong>${money(p.price)}</strong> · ${p.available?p.available+' available':'Out of stock'}</p><button class="primary" data-do="add" data-id="${id}" ${p.available?'':'disabled'}>Add to cart</button>`);
+}
+function auth(reset=false){
+  return heading(reset?'Reset password':'Your account')+`<div class="panel narrow">${reset?`<p>Contact the shop for a reset code. ${escape(shop.settings.support)}</p><form data-form="reset">${field('Reset code','code','','text','required')}${field('New password','password','','password','required minlength="8"')}<button class="primary">Reset password</button></form>`:
+    `<form data-form="auth">${field('Email','email','','email','required autocomplete="email"')}${field('Password','password','','password','required minlength="8" maxlength="128"')}<div class="actions"><button class="primary" name="action" value="login">Sign in</button><button class="secondary" name="action" value="signup">Create account</button></div></form><p><a href="#reset">Forgot password?</a></p>`}</div>`;
+}
+function profile(user){return field('Full name','name',user?.name,'text','required')+field('Mobile number','phone',user?.phone,'tel','required')+field('House name or address','address',user?.address)+field('Directions (optional)','directions',user?.directions);}
+function account(){return shop.user?heading('Your account')+`<div class="panel narrow"><p>${escape(shop.user.email)}</p><form data-form="profile">${profile(shop.user)}<button class="primary">Save details</button></form><button class="secondary spaced" data-do="logout">Sign out</button></div>`:auth();}
+function cartRows(){return Object.entries(cart).map(([id,qty])=>({p:shop.products.find(p=>p.id===Number(id)),id,qty}));}
+function basket(){
+  const rows=cartRows(), subtotal=rows.reduce((sum,{p,qty})=>sum+(p?.price||0)*qty,0);
+  if(!rows.length)return heading('Your cart')+'<div class="panel empty"><p>Your cart is empty.</p><a class="primary" href="#shop">Browse products</a></div>';
+  return heading('Your cart')+`<div class="split"><section class="panel">${rows.map(({id,p,qty})=>`<div class="cart-row"><div><strong>${escape(p?.name||'Unavailable product')}</strong><p>${p?money(p.price)+' each · '+escape([p.variant,p.unit].filter(Boolean).join(' · ')):'Remove this item to continue'}</p>${p&&qty>p.available?'<small>Quantity exceeds available stock</small>':''}</div><input aria-label="Quantity" type="number" min="1" max="1000" data-quantity="${id}" value="${qty}"><button class="secondary" data-do="remove" data-id="${id}">Remove</button></div>`).join('')}</section>
+  <section class="panel"><h2>Order summary</h2><p>Subtotal <strong>${money(subtotal)}</strong></p>${shop.user?`<form data-form="checkout"><label>Fulfillment<select name="mode">${shop.settings.pickup?'<option value="pickup">Shop pickup</option>':''}${shop.settings.delivery?'<option value="delivery">Island delivery</option>':''}</select></label>
+  ${profile(shop.user)}<p id="checkout-total"></p><button class="primary" ${rows.some(({p,qty})=>!p||qty>p.available)?'disabled':''}>Place order</button></form>`:'<a href="#account" class="primary">Sign in to checkout</a>'}</section></div>`;
+}
+function checkoutTotal(){
+  const total=find('#checkout-total');if(!total)return;
+  const delivery=find('[name="mode"]').value==='delivery'?shop.settings.fee:0;
+  const subtotal=cartRows().reduce((sum,{p,qty})=>sum+(p?.price||0)*qty,0);
+  total.innerHTML=`Delivery ${money(delivery)}<br><strong>Total ${money(subtotal+delivery)}</strong>`;
+}
+function orderList(orders){
+  return orders.length?orders.map(o=>`<a class="order-row" href="#order/${o.id}"><div><strong>${o.id}</strong><p>${date(o.created)}${o.email?' · '+escape(o.email):''}</p></div><div>${badge(o.status)} <strong>${money(o.total)}</strong></div></a>`).join(''):'<p>No orders to show.</p>';
+}
+function orderView(o){
+  const d=o.details, owner=shop.user?.role==='owner';
+  return heading(o.id,date(o.created))+`<div class="split"><section class="panel"><h2>Order details</h2>${badge(o.status)}<ul class="items">${o.lines.map(l=>`<li><span>${l.qty} × ${escape(l.name)}</span><strong>${money(l.price*l.qty)}</strong></li>`).join('')}<li><span>Delivery fee</span><strong>${money(o.fee)}</strong></li><li><span>Total</span><strong>${money(o.total)}</strong></li></ul>
+  <p><strong>${d.mode==='delivery'?'Island delivery':'Shop pickup'}</strong> · ${escape(d.name)} · ${escape(d.phone)}</p><p>${escape(d.mode==='delivery'?[d.address,d.directions].filter(Boolean).join(' · '):d.instructions)}</p>
+  <h3>Order history</h3><ol class="timeline">${o.events.map(e=>`<li><strong>${escape(e.label)}</strong> · ${date(e.created)}${e.note?`<p>${escape(e.note)}</p>`:''}</li>`).join('')}</ol></section>
+  <section class="panel"><h2>Bank transfer</h2><dl><dt>Bank</dt><dd>${escape(d.bank)}</dd><dt>Account holder</dt><dd>${escape(d.holder)}</dd><dt>Account number</dt><dd>${escape(d.account)}</dd><dt>Transfer amount</dt><dd>${money(o.total)}</dd><dt>Payment reference</dt><dd>${o.id}</dd>${pending.includes(o.status)?`<dt>Upload by (Maldives time)</dt><dd>${date(o.deadline)}</dd>`:''}</dl>
+  ${d.support?`<p>Payment support · ${escape(d.support)}</p>`:''}${o.refund?`<p>Refund recorded · ${money(o.refund)}</p>`:''}
+  ${pending.includes(o.status)&&!owner?`<form data-form="slip"><label>Payment slip (JPG, PNG or PDF, maximum 8 MB)<input name="slip" type="file" accept="image/jpeg,image/png,application/pdf" required></label><button class="primary">Upload slip</button><progress hidden max="100"></progress></form>`:''}
+  ${o.slips.map(s=>`<p><a href="/api/slips/${s.id}">Download slip · ${date(s.created)}</a></p>`).join('')}
+  ${owner?ownerControls(o):''}</section></div>`;
+}
+function ownerControls(o){
+  const button=(label,action)=>`<button class="secondary" data-do="order-action" data-value="${action}">${label}</button>`;
+  return `<h3>Manage order</h3><div class="actions">${['Payment Under Review','Expired'].includes(o.status)?button('Verify bank payment','approve'):''}${o.status==='Payment Under Review'?button('Request correction','reject'):''}
+  ${o.status==='Processing'?button(o.details.mode==='delivery'?'Send for delivery':'Ready for pickup','dispatch'):''}
+  ${['Out for Delivery','Ready for Pickup'].includes(o.status)?button('Complete order','complete'):''}
+  ${!['Completed','Cancelled','Expired'].includes(o.status)?button('Cancel order','cancel'):''}
+  ${o.verified&&!o.restored&&['Completed','Cancelled'].includes(o.status)?button('Restore saleable stock','restore'):''}
+  ${o.verified||['Expired','Cancelled','Payment Under Review','Payment Needs Correction'].includes(o.status)?button('Record refund','refund'):''}</div>`;
+}
+function ownerView(){
+  const products=admin.products, orders=admin.orders;
+  const within=time=>time&&(!from||day(time)>=from)&&(!to||day(time)<=to);
+  const filtered=orders.filter(o=>(!statusFilter||o.status===statusFilter)&&[o.id,o.email,o.details.name].some(value=>String(value||'').toLowerCase().includes(adminQuery.toLowerCase()))&&within(o.created));
+  return heading('Owner dashboard')+`<div class="chips">${['Overview','Orders','Inventory','Reports','Settings'].map(t=>`<button class="chip ${tab===t?'selected':''}" data-do="tab" data-value="${t}">${t}</button>`).join('')}</div>`+
+  ({
+    Overview:()=>`<div class="stats">${[['Payment reviews',orders.filter(o=>o.status==='Payment Under Review').length],['To prepare',orders.filter(o=>o.status==='Processing').length],['In fulfillment',orders.filter(o=>['Out for Delivery','Ready for Pickup'].includes(o.status)).length],['Low stock',products.filter(p=>p.active&&p.stock-p.reserved<=p.threshold).length]].map(([label,value])=>`<div class="panel"><small>${label}</small><strong>${value}</strong></div>`).join('')}</div><div class="panel"><h2>Waiting for payment review</h2>${orderList(orders.filter(o=>o.status==='Payment Under Review'))}</div>`,
+    Orders:()=>`<div class="panel"><form data-form="filter" class="filters">${field('Search orders','query',adminQuery)}${field('From','from',from,'date')}${field('To','to',to,'date')}<label>Status<select name="status"><option value="">All statuses</option>${[...new Set(orders.map(o=>o.status))].map(s=>`<option ${s===statusFilter?'selected':''}>${escape(s)}</option>`).join('')}</select></label><button class="secondary">Filter</button></form>${orderList(filtered)}</div>`,
+    Inventory:()=>`<div class="panel"><div class="section-head"><h2>Catalog and stock</h2><button class="primary" data-do="edit-product">Add product</button></div><div class="table-wrap"><table><thead><tr><th>Product / SKU</th><th>Price</th><th>On hand</th><th>Reserved</th><th>Available</th><th>Actions</th></tr></thead><tbody>${products.map(p=>`<tr><td><strong>${escape([p.name,p.variant].filter(Boolean).join(' · '))}</strong><p>${escape(p.sku)}${p.active?'':' · Archived'}</p></td><td>${money(p.price)}</td><td>${p.stock}</td><td>${p.reserved}</td><td>${p.stock-p.reserved} ${p.active&&p.stock-p.reserved<=p.threshold?badge('Low stock'):''}</td><td><div class="actions"><button class="secondary" data-do="edit-product" data-id="${p.id}">Edit</button><button class="secondary" data-do="stock" data-id="${p.id}">Adjust stock</button></div></td></tr>`).join('')}</tbody></table></div></div>`,
+    Reports:()=>`<div class="panel"><form data-form="filter" class="filters">${field('From','from',from,'date')}${field('To','to',to,'date')}<button class="secondary">Filter</button></form><div class="stats"><div><small>Verified sales</small><strong>${money(orders.filter(o=>within(o.verified)).reduce((sum,o)=>sum+o.total,0))}</strong></div><div><small>Orders completed</small><strong>${orders.filter(o=>o.events.some(e=>e.label==='Completed'&&within(e.created))).length}</strong></div><div><small>Orders with refunds recorded</small><strong>${orders.filter(o=>o.events.some(e=>e.label==='Refund recorded'&&within(e.created))).length}</strong></div></div><div class="actions">${['orders','inventory','movements'].map(x=>`<a class="secondary" href="/api/admin/${x}.csv">Export ${x} CSV</a>`).join('')}</div><h3>Stock movements</h3><div class="table-wrap"><table><thead><tr><th>Time</th><th>SKU</th><th>Quantity</th><th>Reason</th><th>Order</th></tr></thead><tbody>${admin.movements.filter(m=>within(m.created)).map(m=>`<tr><td>${date(m.created)}</td><td>${escape(m.sku)}</td><td>${m.delta}</td><td>${escape(m.reason)}</td><td>${escape(m.order_id)}</td></tr>`).join('')}</tbody></table></div></div>`,
+    Settings:()=>`<div class="split"><section class="panel"><h2>Shop settings</h2><form data-form="settings">${[['Shop name','name'],['Island','island'],['Bank name','bank'],['Account holder','holder'],['Account number','account'],['Support contact','support'],['Pickup instructions','instructions'],['Payment review hours','hours']].map(([label,key])=>field(label,key,admin.settings[key])).join('')}
+    ${checkbox('Enable pickup','pickup',admin.settings.pickup)}${checkbox('Enable delivery','delivery',admin.settings.delivery)}${field('Delivery fee (MVR)','fee',admin.settings.fee/100,'number','min="0" step="0.01" required')}${field('Payment window (minutes)','minutes',admin.settings.minutes,'number','min="1" required')}<button class="primary">Save settings</button></form></section>
+    <section class="panel"><h2>Customer password reset</h2><p>Generate a one-time code and share it with the customer once you verify their identity.</p><form data-form="generate-reset">${field('Customer email','email','','email','required')}<button class="secondary">Generate code</button><output id="reset-code"></output></form></section></div>`
+  })[tab]();
+}
+function editProduct(id){
+  const p=admin.products.find(p=>p.id===id)||{};
+  dialog(`<h2>${id?'Edit product':'Add product'}</h2><form data-form="product" data-id="${id||''}">${field('SKU','sku',p.sku,'text','required')}${field('Product name','name',p.name,'text','required')}${field('Category','category',p.category,'text','required')}
+    ${field('Variant','variant',p.variant)}${field('Pack size or unit','unit',p.unit)}${field('Description','description',p.description)}${field('Photo URL','photo',p.photo?.startsWith('https://')?p.photo:'','url')}
+    <label>Or upload a product photo<input name="image" type="file" accept="image/jpeg,image/png,image/webp"></label>
+    ${field('Price (MVR)','price',p.price?p.price/100:'','number','step="0.01" min="0.01" required')}${field('Low-stock threshold','threshold',p.threshold??3,'number','min="0" required')}
+    ${id?'':field('Opening stock','stock',0,'number','min="0" required')}${checkbox('Show in storefront','active',p.active??true)}${checkbox('Featured product','featured',p.featured)}
+    <button class="primary">Save product</button></form>`);
+}
+async function renderPage(){
+  const page=route();header();
+  let html;
+  try{
+    if(page==='cart')html=basket();
+    else if(page==='account')html=account();
+    else if(page==='reset')html=auth(true);
+    else if(page==='orders')html=shop.user?heading('My orders')+`<div class="panel">${orderList(await api('orders'))}</div>`:auth();
+    else if(page.startsWith('order/')){order=await api('orders/'+encodeURIComponent(page.split('/')[1]));html=orderView(order);}
+    else if(page==='owner'&&shop.user?.role==='owner'){admin=await api('admin');html=ownerView();}
+    else html=storefront();
+  }catch(error){html=heading('Unable to open this page')+`<p>${escape(error.message)}</p><a href="#shop">Return to the shop</a>`;}
+  if(page!==route())return;
+  find('#main').innerHTML=html;checkoutTotal();
+}
+function fileData(file){
+  return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(Error('Unable to read file'));reader.readAsDataURL(file);});
+}
+function uploadSlip(id,file,progress){
+  return new Promise((resolve,reject)=>{
+    const xhr=new XMLHttpRequest();xhr.open('POST','/api/orders/'+id+'/slip');xhr.setRequestHeader('Content-Type','application/json');xhr.responseType='json';
+    xhr.upload.onprogress=e=>{if(e.lengthComputable)progress.value=e.loaded/e.total*100;};
+    xhr.onload=()=>xhr.status===200?resolve(xhr.response):reject(Error(xhr.response?.error||'Upload failed'));
+    xhr.onerror=()=>reject(Error('Upload interrupted. Try again.'));xhr.send(JSON.stringify({file}));
+  });
+}
+document.addEventListener('click',async e=>{
+  const el=e.target.closest('[data-do]');if(!el)return;
+  const action=el.dataset.do,id=Number(el.dataset.id),value=el.dataset.value;
+  try{
+    if(action==='close')dialogs.close();
+    if(action==='browse')find('#catalog')?.scrollIntoView({behavior:'smooth'});
+    if(action==='category'){category=value;query='';await renderPage();}
+    if(action==='available'){available=!available;await renderPage();}
+    if(action==='product')product(id);
+    if(action==='add'){
+      const p=shop.products.find(p=>p.id===id);
+      if((cart[id]||0)>=p.available)throw Error('Your cart already contains the available quantity');
+      cart[id]=(cart[id]||0)+1;persist();header();notify(p.name+' added to cart');
+    }
+    if(action==='remove'){delete cart[id];persist();await renderPage();}
+    if(action==='logout'){await api('logout',{});await refresh();go('shop');}
+    if(action==='tab'){tab=value;from='';to='';await renderPage();}
+    if(action==='edit-product')editProduct(id);
+    if(action==='stock')dialog(`<h2>Adjust stock</h2><form data-form="stock" data-id="${id}">${field('Quantity change (use a minus sign to remove stock)','delta','','number','required')}<label>Movement type<select name="kind"><option>Supplier delivery</option><option>Physical count correction</option><option>Damaged stock</option><option>In-person sale</option><option>Return</option></select></label>${field('Notes','note')}<button class="primary">Record movement</button></form>`);
+    if(action==='order-action'){
+      const approval=value==='approve', refund=value==='refund';
+      dialog(`<h2>${escape(el.textContent)}</h2><form data-form="order-action" data-action="${value}">${approval?`<p>Match the actual bank credit to ${money(order.total)} before approving.</p>${field('Bank transaction reference','reference','','text','required')}`:''}
+      ${approval||refund?field(approval?'Bank credit (MVR)':'Refunded amount (MVR)','amount','','number','step="0.01" min="0.01" required'):''}
+      ${['reject','cancel','restore','refund'].includes(value)?field(refund?'Refund reference and reason':'Reason','note','','text','required'):''}<button class="primary">Confirm</button></form>`);
+    }
+  }catch(error){notify(error.message);}
+});
+document.addEventListener('change',e=>{
+  if(e.target.matches('[name="mode"]'))checkoutTotal();
+  if(e.target.matches('[data-quantity]')){
+    const qty=e.target.valueAsNumber;
+    if(Number.isInteger(qty)&&qty>=1&&qty<=1000){cart[e.target.dataset.quantity]=qty;persist();}
+    renderPage();
+  }
+});
+document.addEventListener('submit',async e=>{
+  const form=e.target;if(form.id!=='search'&&!form.dataset.form)return;
+  e.preventDefault();
+  const button=e.submitter, data=Object.fromEntries(new FormData(form,button));
+  if(button)button.disabled=true;
+  try{
+    switch(form.id==='search'?'search':form.dataset.form){
+      case 'search':query=data.query;category='';go('shop');break;
+      case 'auth':await api(data.action||'login',data);await refresh();go(Object.keys(cart).length?'cart':'shop');break;
+      case 'reset':await api('reset',data);notify('Password updated');go('account');break;
+      case 'profile':await api('profile',data);await refresh();await renderPage();notify('Details saved');break;
+      case 'checkout':{
+        const items=cartRows().map(({p,id,qty})=>({id:Number(id),qty,price:p?.price}));
+        checkoutKey??=crypto.randomUUID();
+        const result=await api('orders',{...data,items,request:checkoutKey});
+        cart={};persist();await refresh();go('order/'+result.id);break;
+      }
+      case 'slip':{
+        if(data.slip.size>8*1024*1024)throw Error('The file must be 8 MB or smaller');
+        const progress=form.querySelector('progress');progress.hidden=false;
+        const file=(await fileData(data.slip)).split(',')[1];
+        await uploadSlip(order.id,file,progress);await renderPage();notify('Payment slip submitted');break;
+      }
+      case 'filter':adminQuery=data.query||'';statusFilter=data.status||'';from=data.from;to=data.to;await renderPage();break;
+      case 'settings':await api('admin/settings',{...data,pickup:!!data.pickup,delivery:!!data.delivery,fee:Math.round(Number(data.fee)*100),minutes:Number(data.minutes)});await refresh();await renderPage();notify('Settings saved');break;
+      case 'generate-reset':{const {code}=await api('admin/reset',data);find('#reset-code').textContent=code;break;}
+      case 'product':{
+        const id=Number(form.dataset.id)||null;
+        let image=data.photo||admin.products.find(p=>p.id===id)?.photo||'';
+        if(data.image.size){if(data.image.size>1_400_000)throw Error('Product image must be under 1.4 MB');image=await fileData(data.image);}
+        if(!/^https:\/\/|^data:image\//i.test(image))image='';
+        await api('admin/product',{...data,id,photo:image,price:Math.round(Number(data.price)*100),threshold:Number(data.threshold),stock:Number(data.stock||0),active:!!data.active,featured:!!data.featured});
+        dialogs.close();await refresh();await renderPage();notify('Product saved');break;
+      }
+      case 'stock':await api('admin/stock',{id:Number(form.dataset.id),delta:Number(data.delta),reason:[data.kind,data.note].filter(Boolean).join(' · ')});dialogs.close();await refresh();await renderPage();notify('Stock updated');break;
+      case 'order-action':await api('orders/'+order.id+'/action',{...data,action:form.dataset.action,amount:Math.round(Number(data.amount)*100)});dialogs.close();await refresh();await renderPage();notify('Order updated');break;
+    }
+  }catch(error){
+    notify(error.message);
+    if(form.dataset.form==='checkout'){await refresh();await renderPage();}
+    if(form.dataset.form==='slip')form.querySelector('progress').hidden=true;
+  }finally{if(button)button.disabled=false;}
+});
+window.addEventListener('hashchange',()=>{window.scrollTo(0,0);renderPage();});
+try{await refresh();await renderPage();}catch(error){find('#main').textContent=error.message;}
