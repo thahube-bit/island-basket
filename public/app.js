@@ -8,6 +8,28 @@ let cart=JSON.parse(localStorage.getItem('island-cart')||'{}');
 let checkoutKey=null, toastTimer;
 const pending=['Awaiting Payment','Payment Needs Correction'];
 const dialogs=find('#dialog');
+const menuDrawer=find('#menu-drawer');
+const ownerPages={
+  overview:'Overview',orders:'Orders',payments:'Payments',inventory:'Inventory',reports:'Reports',settings:'Settings'
+};
+function menuLinks(){
+  const page=route();
+  const link=(path,label,icon,active=page===path)=>`<a href="#${path}" ${active?'aria-current="page"':''}><span aria-hidden="true">${icon}</span>${label}</a>`;
+  return `<nav class="side-links" aria-label="Shop modules">
+    <div class="menu-group"><p>Shop</p>
+    ${link('shop','Storefront','⌂')}
+    ${link('cart','Cart and checkout','▤')}
+    ${link('orders','My orders','▧')}
+    ${link('account',shop.user?'My account':'Sign in or register','◉')}</div>
+    ${shop.user?.role==='owner'?`<div class="menu-group"><p>Owner</p>
+    ${link('owner/overview','Dashboard','▦',page==='owner'||page==='owner/overview')}
+    ${link('owner/orders','Order management','▧')}
+    ${link('owner/payments','Payment verification','✓')}
+    ${link('owner/inventory','Products and stock','◈')}
+    ${link('owner/reports','Reports','▥')}
+    ${link('owner/settings','Shop settings','⚙')}</div>`:''}
+  </nav>`;
+}
 const icons={'Groceries':'◈','Fresh food':'✿','Household':'⌂','Personal care':'✦'};
 const field=(label,name,value='',type='text',extra='')=>`<label>${label}<input name="${name}" type="${type}" value="${escape(value)}" ${extra}></label>`;
 const checkbox=(label,name,checked)=>`<label class="check"><input type="checkbox" name="${name}" ${checked?'checked':''}>${label}</label>`;
@@ -29,9 +51,12 @@ function heading(title,subtitle=''){return `<div class="page-title"><h1>${escape
 function header(){
   const count=Object.values(cart).reduce((a,b)=>a+b,0);
   find('#header').innerHTML=`<div class="top"><div class="wrap top-inner"><span>⌖ &nbsp; ${escape(shop.settings.island)}, Maldives</span><span>Prices in MVR</span></div></div>
-    <div class="wrap nav"><a href="#shop" class="brand"><span class="brand-icon">▦</span>${escape(shop.settings.name)}</a>
+    <div class="wrap nav"><button class="menu-toggle secondary" data-do="open-menu" aria-label="Open shop menu" aria-haspopup="dialog" aria-controls="menu-drawer">☰</button><a href="#shop" class="brand"><span class="brand-icon">▦</span>${escape(shop.settings.name)}</a>
     <form id="search" class="search"><input aria-label="Search products" name="query" placeholder="Search products" value="${escape(query)}"><button aria-label="Search">⌕</button></form>
     <nav aria-label="Main navigation"><a href="#orders">Orders</a><a href="#account">${shop.user?'Account':'Sign in'}</a>${shop.user?.role==='owner'?'<a href="#owner">Owner</a>':''}<a class="cart-link" href="#cart">Cart <b>${count}</b></a></nav></div>`;
+  const menu=menuLinks();
+  find('#sidebar').innerHTML=menu;
+  if(!menuDrawer.open)menuDrawer.innerHTML='<button class="close" data-do="close-menu" aria-label="Close menu">×</button><strong class="drawer-brand">'+escape(shop.settings.name)+'</strong>'+menu;
   find('#footer').innerHTML=`<div class="wrap footer-inner"><strong>${escape(shop.settings.name)}</strong><span>${escape(shop.settings.island)} · Maldives</span>${shop.settings.support?`<span>Shop support · ${escape(shop.settings.support)}</span>`:''}</div>`;
 }
 function storefront(){
@@ -99,9 +124,10 @@ function ownerView(){
   const products=admin.products, orders=admin.orders;
   const within=time=>time&&(!from||day(time)>=from)&&(!to||day(time)<=to);
   const filtered=orders.filter(o=>(!statusFilter||o.status===statusFilter)&&[o.id,o.email,o.details.name].some(value=>String(value||'').toLowerCase().includes(adminQuery.toLowerCase()))&&within(o.created));
-  return heading('Owner dashboard')+`<div class="chips">${['Overview','Orders','Inventory','Reports','Settings'].map(t=>`<button class="chip ${tab===t?'selected':''}" data-do="tab" data-value="${t}">${t}</button>`).join('')}</div>`+
+  return heading(tab==='Overview'?'Owner dashboard':tab)+
   ({
     Overview:()=>`<div class="stats">${[['Payment reviews',orders.filter(o=>o.status==='Payment Under Review').length],['To prepare',orders.filter(o=>o.status==='Processing').length],['In fulfillment',orders.filter(o=>['Out for Delivery','Ready for Pickup'].includes(o.status)).length],['Low stock',products.filter(p=>p.active&&p.stock-p.reserved<=p.threshold).length]].map(([label,value])=>`<div class="panel"><small>${label}</small><strong>${value}</strong></div>`).join('')}</div><div class="panel"><h2>Waiting for payment review</h2>${orderList(orders.filter(o=>o.status==='Payment Under Review'))}</div>`,
+    Payments:()=>`<div class="panel"><h2>Bank transfers awaiting verification</h2>${orderList(orders.filter(o=>o.status==='Payment Under Review'))}<h3 class="spaced">Payment corrections</h3>${orderList(orders.filter(o=>o.status==='Payment Needs Correction'))}<h3 class="spaced">Expired reservations</h3>${orderList(orders.filter(o=>o.status==='Expired'))}</div>`,
     Orders:()=>`<div class="panel"><form data-form="filter" class="filters">${field('Search orders','query',adminQuery)}${field('From','from',from,'date')}${field('To','to',to,'date')}<label>Status<select name="status"><option value="">All statuses</option>${[...new Set(orders.map(o=>o.status))].map(s=>`<option ${s===statusFilter?'selected':''}>${escape(s)}</option>`).join('')}</select></label><button class="secondary">Filter</button></form>${orderList(filtered)}</div>`,
     Inventory:()=>`<div class="panel"><div class="section-head"><h2>Catalog and stock</h2><button class="primary" data-do="edit-product">Add product</button></div><div class="table-wrap"><table><thead><tr><th>Product / SKU</th><th>Price</th><th>On hand</th><th>Reserved</th><th>Available</th><th>Actions</th></tr></thead><tbody>${products.map(p=>`<tr><td><strong>${escape([p.name,p.variant].filter(Boolean).join(' · '))}</strong><p>${escape(p.sku)}${p.active?'':' · Archived'}</p></td><td>${money(p.price)}</td><td>${p.stock}</td><td>${p.reserved}</td><td>${p.stock-p.reserved} ${p.active&&p.stock-p.reserved<=p.threshold?badge('Low stock'):''}</td><td><div class="actions"><button class="secondary" data-do="edit-product" data-id="${p.id}">Edit</button><button class="secondary" data-do="stock" data-id="${p.id}">Adjust stock</button></div></td></tr>`).join('')}</tbody></table></div></div>`,
     Reports:()=>`<div class="panel"><form data-form="filter" class="filters">${field('From','from',from,'date')}${field('To','to',to,'date')}<button class="secondary">Filter</button></form><div class="stats"><div><small>Verified sales</small><strong>${money(orders.filter(o=>within(o.verified)).reduce((sum,o)=>sum+o.total,0))}</strong></div><div><small>Orders completed</small><strong>${orders.filter(o=>o.events.some(e=>e.label==='Completed'&&within(e.created))).length}</strong></div><div><small>Orders with refunds recorded</small><strong>${orders.filter(o=>o.events.some(e=>e.label==='Refund recorded'&&within(e.created))).length}</strong></div></div><div class="actions">${['orders','inventory','movements'].map(x=>`<a class="secondary" href="/api/admin/${x}.csv">Export ${x} CSV</a>`).join('')}</div><h3>Stock movements</h3><div class="table-wrap"><table><thead><tr><th>Time</th><th>SKU</th><th>Quantity</th><th>Reason</th><th>Order</th></tr></thead><tbody>${admin.movements.filter(m=>within(m.created)).map(m=>`<tr><td>${date(m.created)}</td><td>${escape(m.sku)}</td><td>${m.delta}</td><td>${escape(m.reason)}</td><td>${escape(m.order_id)}</td></tr>`).join('')}</tbody></table></div></div>`,
@@ -128,7 +154,10 @@ async function renderPage(){
     else if(page==='reset')html=auth(true);
     else if(page==='orders')html=shop.user?heading('My orders')+`<div class="panel">${orderList(await api('orders'))}</div>`:auth();
     else if(page.startsWith('order/')){order=await api('orders/'+encodeURIComponent(page.split('/')[1]));html=orderView(order);}
-    else if(page==='owner'&&shop.user?.role==='owner'){admin=await api('admin');html=ownerView();}
+    else if((page==='owner'||page.startsWith('owner/'))&&shop.user?.role==='owner'){
+      tab=Object.hasOwn(ownerPages,page.split('/')[1])?ownerPages[page.split('/')[1]]:'Overview';
+      admin=await api('admin');html=ownerView();
+    }
     else html=storefront();
   }catch(error){html=heading('Unable to open this page')+`<p>${escape(error.message)}</p><a href="#shop">Return to the shop</a>`;}
   if(page!==route())return;
@@ -146,10 +175,13 @@ function uploadSlip(id,file,progress){
   });
 }
 document.addEventListener('click',async e=>{
+  if(menuDrawer.open&&e.target.closest('#menu-drawer a'))menuDrawer.close();
   const el=e.target.closest('[data-do]');if(!el)return;
   const action=el.dataset.do,id=Number(el.dataset.id),value=el.dataset.value;
   try{
     if(action==='close')dialogs.close();
+    if(action==='open-menu')menuDrawer.showModal();
+    if(action==='close-menu'||e.target===menuDrawer)menuDrawer.close();
     if(action==='browse')find('#catalog')?.scrollIntoView({behavior:'smooth'});
     if(action==='category'){category=value;query='';await renderPage();}
     if(action==='available'){available=!available;await renderPage();}
@@ -161,7 +193,6 @@ document.addEventListener('click',async e=>{
     }
     if(action==='remove'){delete cart[id];persist();await renderPage();}
     if(action==='logout'){await api('logout',{});await refresh();go('shop');}
-    if(action==='tab'){tab=value;from='';to='';await renderPage();}
     if(action==='edit-product')editProduct(id);
     if(action==='stock')dialog(`<h2>Adjust stock</h2><form data-form="stock" data-id="${id}">${field('Quantity change (use a minus sign to remove stock)','delta','','number','required')}<label>Movement type<select name="kind"><option>Supplier delivery</option><option>Physical count correction</option><option>Damaged stock</option><option>In-person sale</option><option>Return</option></select></label>${field('Notes','note')}<button class="primary">Record movement</button></form>`);
     if(action==='order-action'){
@@ -223,5 +254,10 @@ document.addEventListener('submit',async e=>{
     if(form.dataset.form==='slip')form.querySelector('progress').hidden=true;
   }finally{if(button)button.disabled=false;}
 });
-window.addEventListener('hashchange',()=>{window.scrollTo(0,0);renderPage();});
+menuDrawer.addEventListener('click',event=>{if(event.target===menuDrawer)menuDrawer.close();});
+window.addEventListener('hashchange',()=>{
+  if(menuDrawer.open)menuDrawer.close();
+  from='';to='';
+  window.scrollTo(0,0);renderPage();
+});
 try{await refresh();await renderPage();}catch(error){find('#main').textContent=error.message;}
