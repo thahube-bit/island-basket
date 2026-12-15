@@ -15,11 +15,19 @@ const headers = {
   'Content-Security-Policy':"default-src 'self'; img-src 'self' data: https:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"
 };
 
-async function hash(password,salt=secret()){
+async function hash(password,salt='v2.'+secret()){
   const encoder=new TextEncoder();
-  const key=await crypto.subtle.importKey('raw',encoder.encode(password),'PBKDF2',false,['deriveBits']);
-  const bits=await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:encoder.encode(salt),iterations:600000},key,256);
-  return salt+':'+Buffer.from(bits).toString('hex');
+  let material=encoder.encode(password);
+  const staged=salt.startsWith('v2.');
+  const rounds=staged?6:1;
+  for(let round=0;round<rounds;round++){
+    const key=await crypto.subtle.importKey('raw',material,'PBKDF2',false,['deriveBits']);
+    const roundSalt=encoder.encode(staged?salt+':'+round:salt);
+    // Cloudflare caps each Web Crypto PBKDF2 invocation at 100,000 iterations.
+    const bits=await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:roundSalt,iterations:staged?100000:600000},key,256);
+    material=new Uint8Array(bits);
+  }
+  return salt+':'+Buffer.from(material).toString('hex');
 }
 const cookie=(token,age)=>'island_session='+token+'; HttpOnly; SameSite=Strict; Secure; Path=/; Max-Age='+age;
 
@@ -366,11 +374,11 @@ CREATE INDEX IF NOT EXISTS orders_expiry ON orders(status,deadline);
           delete data.passwordHash;
           check(typeof data.password==='string'&&data.password.length>=8&&data.password.length<=128,'Use an 8–128 character password');
           if(route==='/api/login'){
-            await ensureOwner();
             const email=clean(data.email,254).toLowerCase();
+            if(email===clean(env.SHOP_OWNER_EMAIL,254).toLowerCase())await ensureOwner();
             await recoverOwner(email,data.password);
             const account=one('SELECT password FROM users WHERE email=?',email);
-            const candidate=await hash(data.password,account?.password.split(':')[0]||secret());
+            const candidate=await hash(data.password,account?.password.split(':')[0]||undefined);
             if(account&&timingSafeEqual(Buffer.from(candidate),Buffer.from(account.password)))data.verifiedHash=account.password;
           }else{
             check(env.SHOP_OWNER_EMAIL&&env.SHOP_OWNER_PASSWORD,'The shop is still being set up',503);
