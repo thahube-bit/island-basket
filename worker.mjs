@@ -193,7 +193,7 @@ CREATE INDEX IF NOT EXISTS orders_expiry ON orders(status,deadline);
       });
       const fee=mode==='delivery'?settings.fee:0;
       const total=items.reduce((sum,p)=>sum+p.price*p.qty,fee);
-      const details={...info,email,mode,bank:settings.bank,holder:settings.holder,account:settings.account,instructions:settings.instructions,support:settings.support};
+      const details={...info,email,mode,shopName:settings.name,bank:settings.bank,holder:settings.holder,account:settings.account,instructions:settings.instructions,support:settings.support};
       run('INSERT INTO orders(id,user_id,status,created,deadline,total,fee,details) VALUES(?,?,?,?,?,?,?,?)',id,user?.id??null,pending[0],now(),deadline(settings.minutes),total,fee,encode(details));
       if(!user){
         run('INSERT INTO guest_orders VALUES(?,?)',id,digest(browserKey));

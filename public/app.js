@@ -71,7 +71,7 @@ function categoryPage(){
 function customerNav(){
   const page=route();
   const active=page==='categories'?'categories':['cart','checkout'].includes(page)?'cart':
-    ['you','orders','account','reset'].includes(page)||page.startsWith('order/')||page==='owner'||page.startsWith('owner/')?'you':'shop';
+    ['you','orders','account','reset'].includes(page)||page.startsWith('order/')||page.startsWith('receipt/')||page==='owner'||page.startsWith('owner/')?'you':'shop';
   return `<nav class="store-dock" aria-label="Shop navigation">${[
     ['shop','Home','⌂'],['categories','Categories','▦'],['you','You','◎'],['cart','Cart','◫']
   ].map(([path,label,icon])=>{
@@ -236,6 +236,22 @@ function checkoutTotal(){
 function orderList(orders){
   return orders.length?orders.map(o=>`<a class="order-row" href="#order/${o.id}"><div><strong>${o.id}</strong><p>${date(o.created)}${o.email?' · '+escape(o.email):''}</p></div><div>${badge(o.status)} <strong>${money(o.total)}</strong></div></a>`).join(''):'<p>No orders to show.</p>';
 }
+function receiptView(o){
+  if(!o.verified)return heading('Receipt pending')+`<div class="panel"><p>Your receipt will appear after the shop verifies the bank transfer.</p><a href="#order/${o.id}">Back to order</a></div>`;
+  const receiptNo=o.id.replace(/^IB-/,'IBR-');
+  return `<div class="receipt-actions"><a href="#order/${o.id}">‹ Back to order</a><button class="primary" data-do="print-receipt">Print or save PDF</button></div>
+  <article class="panel payment-receipt">
+    <header class="receipt-heading"><div><p>${escape(o.details.shopName||shop.settings.name)}</p><h1>Payment receipt</h1></div>${badge('Payment verified')}</header>
+    <dl><dt>Receipt number</dt><dd>${receiptNo}</dd><dt>Order number</dt><dd>${o.id}</dd>
+    <dt>Customer</dt><dd>${escape(o.details.name)}</dd><dt>Verified on</dt><dd>${date(o.verified)} (Maldives time)</dd>
+    <dt>Payment method</dt><dd>Bank transfer</dd>${o.reference?`<dt>Bank reference</dt><dd>${escape(o.reference)}</dd>`:''}</dl>
+    <table><thead><tr><th scope="col">Item</th><th scope="col">Quantity</th><th scope="col">Amount</th></tr></thead>
+    <tbody>${o.lines.map(line=>`<tr><td>${escape(line.name)}</td><td>${line.qty}</td><td>${money(line.price*line.qty)}</td></tr>`).join('')}</tbody>
+    <tfoot><tr><th colspan="2" scope="row">Delivery fee</th><td>${money(o.fee)}</td></tr>
+    <tr><th colspan="2" scope="row">Amount paid</th><td><strong>${money(o.total)}</strong></td></tr>
+    ${o.refund?`<tr><th colspan="2" scope="row">Refund recorded</th><td>${money(o.refund)}</td></tr>`:''}</tfoot></table>
+  </article>`;
+}
 function orderView(o){
   const d=o.details, owner=shop.user?.role==='owner';
   return heading(o.id,date(o.created))+`<div class="split"><section class="panel"><h2>Order details</h2>${badge(o.status)}<ul class="items">${o.lines.map(l=>`<li><span>${l.qty} × ${escape(l.name)}</span><strong>${money(l.price*l.qty)}</strong></li>`).join('')}<li><span>Delivery fee</span><strong>${money(o.fee)}</strong></li><li><span>Total</span><strong>${money(o.total)}</strong></li></ul>
@@ -245,6 +261,7 @@ function orderView(o){
   ${o.user_id==null&&!owner?'<p>Open My orders in this browser to return to this order.</p>':''}
   ${d.support?`<p>Payment support · ${escape(d.support)}</p>`:''}${o.refund?`<p>Refund recorded · ${money(o.refund)}</p>`:''}
   ${pending.includes(o.status)&&!owner?`<form data-form="slip"><label>Payment slip (JPG, PNG or PDF, maximum 8 MB)<input name="slip" type="file" accept="image/jpeg,image/png,application/pdf" required></label><button class="primary">Upload slip</button><progress hidden max="100"></progress></form>`:''}
+  ${o.verified?`<p><a class="primary" href="#receipt/${o.id}">View payment receipt</a></p>`:''}
   ${o.slips.map(s=>`<p><a href="/api/slips/${s.id}">Download slip · ${date(s.created)}</a></p>`).join('')}
   ${owner?ownerControls(o):''}</section></div>`;
 }
@@ -293,6 +310,7 @@ async function renderPage(){
     else if(page==='account')html=account();
     else if(page==='reset')html=auth(true);
     else if(page==='orders')html=heading('My orders',shop.user?'':'Orders placed in this browser appear here.')+`<div class="panel">${orderList(await api('orders'))}</div>`;
+    else if(page.startsWith('receipt/'))html=receiptView(await api('orders/'+encodeURIComponent(page.split('/')[1])));
     else if(page.startsWith('order/')){order=await api('orders/'+encodeURIComponent(page.split('/')[1]));html=orderView(order);}
     else if((page==='owner'||page.startsWith('owner/'))&&shop.user?.role==='owner'){
       const key=page.split('/')[1];
@@ -322,6 +340,7 @@ document.addEventListener('click',async e=>{
   const action=el.dataset.do,id=Number(el.dataset.id),value=el.dataset.value;
   try{
     if(action==='close')dialogs.close();
+    if(action==='print-receipt')window.print();
     if(action==='install')await installApp();
     if(action==='browse')find('#catalog')?.scrollIntoView({behavior:'smooth'});
     if(action==='category-select'){category=value;await renderPage();}

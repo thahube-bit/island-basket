@@ -222,3 +222,17 @@ output{overflow-wrap:anywhere}
 .registered-users{list-style:none;margin:0;padding:0}
 .registered-users li{display:flex;align-items:flex-start;justify-content:space-between;gap:.65rem;padding:.7rem 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
 .registered-users p{margin:0;color:var(--muted);font-size:.88rem}
+
+.payment-receipt,.receipt-actions{width:min(100%,680px);margin-inline:auto}
+.receipt-actions,.receipt-heading{display:flex;align-items:center;justify-content:space-between;gap:.75rem}
+.receipt-actions{margin-bottom:.75rem;flex-wrap:wrap}
+.receipt-heading{padding-bottom:.75rem}
+.payment-receipt table th:first-child,.payment-receipt table td:first-child{text-align:left}
+.payment-receipt table th:last-child,.payment-receipt table td:last-child{text-align:right}
+.payment-receipt table tfoot th{text-align:left}
+@media print{
+  body:has(.payment-receipt){background:white;color:#000}
+  body:has(.payment-receipt) :is(#header,#footer,#customer-nav,#notice,.receipt-actions){display:none!important}
+  body:has(.payment-receipt) :is(.workspace,#main,.payment-receipt){width:100%;max-width:none;margin:0;padding:0;border:0}
+  .payment-receipt tr{break-inside:avoid}
+}
