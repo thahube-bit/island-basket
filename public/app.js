@@ -9,6 +9,7 @@ let checkoutKey=null, toastTimer, featuredOnly=false;
 const pending=['Awaiting Payment','Payment Needs Correction'];
 const dialogs=find('#dialog');
 const menuDrawer=find('#menu-drawer');
+let excluded=new Set();
 let installPrompt;
 let installed=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
 window.addEventListener('beforeinstallprompt',event=>{
@@ -44,31 +45,49 @@ async function installApp(){
 const ownerPages={
   overview:'Overview',orders:'Orders',payments:'Payments',inventory:'Inventory',reports:'Reports',settings:'Settings'
 };
-function customerMenu(){
-  const byCategory=new Map();
+function categoryPage(){
+  const groups=new Map();
   for(const product of shop.products){
     if(!product.category)continue;
-    if(!byCategory.has(product.category))byCategory.set(product.category,[]);
-    byCategory.get(product.category).push(product);
+    const group=groups.get(product.category)||[];
+    group.push(product);
+    groups.set(product.category,group);
   }
-  const browse=(label,name='',filter='')=>`<button class="category-menu-choice" data-do="drawer-category" data-value="${escape(name)}" data-filter="${filter}">${escape(label)}</button>`;
-  const categories=[...byCategory].sort(([a],[b])=>a.localeCompare(b));
-  return `<nav class="category-menu" aria-label="Shop categories and links">
-    ${browse('All products')}
-    ${categories.map(([name,products])=>`<details class="category-menu-section" ${category===name?'open':''}>
-      <summary>${escape(name)}</summary>
-      <div class="category-menu-options">
-        ${browse('View all',name)}
-        ${products.some(p=>p.available>0)?browse('In stock',name,'stock'):''}
-        ${products.some(p=>p.featured)?browse('Featured',name,'featured'):''}
-      </div>
-    </details>`).join('')}
-    ${shop.products.some(p=>p.featured)?browse('Featured products','','featured'):''}
-    <a class="category-menu-choice" href="#orders">My orders</a>
-    <a class="category-menu-choice" href="#cart">Cart and checkout</a>
-    ${installed?'':'<button class="category-menu-choice" data-do="install">Install app</button>'}
-    <a class="category-menu-choice" href="#account">${shop.user?'My account':'Staff sign-in'}</a>
-  </nav>`;
+  const names=[...groups.keys()].sort((a,b)=>a.localeCompare(b));
+  const products=category?groups.get(category)||[]:shop.products;
+  const tiles=category?products.map(p=>`<button class="category-tile" data-do="product" data-id="${p.id}"><span class="category-image">${photo(p)}</span>${escape(p.name)}</button>`):
+    names.map(name=>{
+      const group=groups.get(name);
+      const image=group.find(p=>p.photo)||group[0];
+      return `<button class="category-tile" data-do="browse-category" data-value="${escape(name)}"><span class="category-image">${photo(image)}</span>${escape(name)}</button>`;
+    });
+  return heading('Categories')+`<div class="category-page">
+    <nav aria-label="Product categories">${['',...names].map(name=>`<button data-do="category-select" data-value="${escape(name)}" aria-pressed="${category===name}">${escape(name||'All categories')}</button>`).join('')}</nav>
+    <section><h2>${escape(category||'Shop by category')}</h2>
+    ${category?`<button class="secondary category-view" data-do="browse-category" data-value="${escape(category)}">View all ${escape(category)}</button>`:''}
+    ${tiles.length?`<div class="category-tiles">${tiles.join('')}</div>`:'<p>Products will appear here when the shop adds them.</p>'}</section>
+  </div>`;
+}
+function customerNav(){
+  const page=route();
+  const active=page==='categories'?'categories':['cart','checkout'].includes(page)?'cart':
+    ['you','orders','account','reset'].includes(page)||page.startsWith('order/')?'you':'shop';
+  return `<nav class="store-dock" aria-label="Shop navigation">${[
+    ['shop','Home','⌂'],['categories','Categories','▦'],['you','You','◎'],['cart','Cart','◫']
+  ].map(([path,label,icon])=>{
+    const count=Object.values(cart).reduce((sum,qty)=>sum+qty,0);
+    return `<a href="#${path}" ${active===path?'aria-current="page"':''}><span aria-hidden="true">${icon}</span>${label}${path==='cart'&&count?` <b>${count}</b>`:''}</a>`;
+  }).join('')}</nav>`;
+}
+function youPage(orders){
+  return heading('You',shop.user?.name||'')+`<div class="panel you-page">
+    <a class="you-row" href="#orders"><strong>Your orders</strong><span>View all ›</span></a>
+    ${orders.length?orderList(orders.slice(0,1)):'<p>Orders placed in this browser appear here.</p>'}
+    ${shop.settings.support?`<div class="you-row"><strong>Shop support</strong><span>${escape(shop.settings.support)}</span></div>`:''}
+    ${installed?'':'<button class="you-row" data-do="install">Install app <span>↓</span></button>'}
+    ${shop.user?.role==='owner'?'<a class="you-row" href="#owner/overview">Owner dashboard <span>›</span></a>':''}
+    <a class="you-row" href="#account">${shop.user?'Account settings':'Staff sign-in'} <span>›</span></a>
+  </div>`;
 }
 function menuLinks(){
   const page=route();
@@ -108,16 +127,18 @@ function dialog(content){dialogs.innerHTML='<button class="close" data-do="close
 function heading(title,subtitle=''){return `<div class="page-title"><h1>${escape(title)}</h1>${subtitle?`<p>${escape(subtitle)}</p>`:''}</div>`;}
 function header(){
   const count=Object.values(cart).reduce((a,b)=>a+b,0);
+  const managing=shop.user?.role==='owner'&&(/^owner(?:\/|$)/.test(route())||route().startsWith('order/'));
   document.body.classList.toggle('catalog-page',route()==='shop');
+  document.body.classList.toggle('customer-shell',!managing);
+  document.body.classList.toggle('customer-cart',route()==='cart');
   find('#header').innerHTML=`<div class="top"><div class="wrap top-inner"><span>⌖ &nbsp; ${escape(shop.settings.island)}, Maldives</span><span>Prices in MVR</span></div></div>
     <div class="wrap nav"><button class="menu-toggle secondary" data-do="open-menu" aria-label="Open shop menu" aria-haspopup="dialog" aria-controls="menu-drawer">☰</button><a href="#shop" class="brand"><span class="brand-icon">▦</span>${escape(shop.settings.name)}</a>
     <form id="search" class="search"><input aria-label="Search products" name="query" placeholder="Search products" value="${escape(query)}"><button aria-label="Search">⌕</button></form>
     <nav aria-label="Main navigation"><a href="#orders">Orders</a><a href="#account">${shop.user?'Account':'Staff sign-in'}</a>${shop.user?.role==='owner'?'<a href="#owner">Owner</a>':''}<a class="cart-link" href="#cart">Cart <b>${count}</b></a></nav></div>`;
-  const customer=shop.user?.role!=='owner';
-  const menu=customer?customerMenu():menuLinks();
+  const menu=managing?menuLinks():'';
   find('#sidebar').innerHTML=menu;
-  menuDrawer.classList.toggle('category-drawer',customer);
-  if(!menuDrawer.open)menuDrawer.innerHTML='<div class="drawer-heading"><strong class="drawer-brand">'+escape(shop.settings.name)+'</strong><button class="close" data-do="close-menu" aria-label="Close menu">×</button></div>'+menu;
+  if(!menuDrawer.open)menuDrawer.innerHTML='<button class="close" data-do="close-menu" aria-label="Close menu">×</button><strong class="drawer-brand">'+escape(shop.settings.name)+'</strong>'+menu;
+  find('#customer-nav').innerHTML=managing?'':customerNav();
   find('#footer').innerHTML=`<div class="wrap footer-inner"><strong>${escape(shop.settings.name)}</strong><span>${escape(shop.settings.island)} · Maldives</span>${shop.settings.support?`<span>Shop support · ${escape(shop.settings.support)}</span>`:''}</div>`;
 }
 function productCard(p, highlight=''){
@@ -140,7 +161,6 @@ function storefront(){
   const needle=query.trim().toLowerCase();
   const favorites=shop.products.filter(p=>p.featured&&p.available>0);
   const filtered=shop.products.filter(p=>(!category||p.category===category)&&(!available||p.available>0)&&(!featuredOnly||p.featured)&&[p.name,p.description,p.category,p.variant,p.sku].some(s=>String(s||'').toLowerCase().includes(needle)));
-  const count=Object.values(cart).reduce((sum,quantity)=>sum+quantity,0);
   return `<div class="catalog">
     <nav class="category-strip" id="catalog" aria-label="Product categories">${['',...categories].map(c=>`<button class="catalog-tab" aria-pressed="${category===c}" data-do="category" data-value="${escape(c)}">${escape(c||'All')}</button>`).join('')}</nav>
     ${shop.settings.delivery||shop.settings.pickup?`<div class="catalog-services"><span>${shop.settings.delivery&&shop.settings.pickup?'Island delivery or pickup':shop.settings.delivery?'Island delivery':'Shop pickup'}</span><span>Bank transfer</span></div>`:''}
@@ -155,12 +175,8 @@ function storefront(){
       ${filtered.length?`<div class="grid catalog-grid">${filtered.map(p=>productCard(p)).join('')}</div>`:`<div class="panel empty">${shop.products.length?'No products match your filters.':'Products will appear here when the shop adds them.'}</div>`}
     </section>
   </div>
-  <nav class="store-dock" aria-label="Quick shop navigation">
-    <button data-do="catalog-home"><span aria-hidden="true">⌂</span>Shop</button>
-    <button data-do="open-menu" aria-haspopup="dialog" aria-controls="menu-drawer"><span aria-hidden="true">▦</span>Categories</button>
-    <a href="#orders"><span aria-hidden="true">▧</span>Orders</a>
-    <a href="#cart"><span aria-hidden="true">◫</span>Cart${count?` <b>${count}</b>`:''}</a>
-  </nav>`;
+`;
+
 }
 function product(id){
   const p=shop.products.find(p=>p.id===id);
@@ -176,19 +192,38 @@ function auth(reset=false){
 function profile(user){return field('Full name','name',user?.name,'text','required')+field('Mobile number','phone',user?.phone,'tel','required')+field('House name or address','address',user?.address)+field('Directions (optional)','directions',user?.directions);}
 function account(){return shop.user?heading('Your account')+`<div class="panel narrow"><p>${escape(shop.user.email)}</p><form data-form="profile">${profile(shop.user)}<button class="primary">Save details</button></form><button class="secondary spaced" data-do="logout">Sign out</button></div>`:auth();}
 function cartRows(){return Object.entries(cart).map(([id,qty])=>({p:shop.products.find(p=>p.id===Number(id)),id,qty}));}
+const selectedRows=()=>cartRows().filter(({id})=>!excluded.has(id));
 function basket(){
-  const rows=cartRows(), subtotal=rows.reduce((sum,{p,qty})=>sum+(p?.price||0)*qty,0);
-  if(!rows.length)return heading('Your cart')+'<div class="panel empty"><p>Your cart is empty.</p><a class="primary" href="#shop">Browse products</a></div>';
-  return heading('Your cart')+`<div class="split"><section class="panel">${rows.map(({id,p,qty})=>`<div class="cart-row"><div><strong>${escape(p?.name||'Unavailable product')}</strong><p>${p?money(p.price)+' each · '+escape([p.variant,p.unit].filter(Boolean).join(' · ')):'Remove this item to continue'}</p>${p&&qty>p.available?'<small>Quantity exceeds available stock</small>':''}</div><input aria-label="Quantity" type="number" min="1" max="1000" data-quantity="${id}" value="${qty}"><button class="secondary" data-do="remove" data-id="${id}">Remove</button></div>`).join('')}</section>
-  <section class="panel"><h2>Order summary</h2><p>Subtotal <strong>${money(subtotal)}</strong></p><form data-form="checkout"><label>Fulfillment<select name="mode">${shop.settings.pickup?'<option value="pickup">Shop pickup</option>':''}${shop.settings.delivery?'<option value="delivery">Island delivery</option>':''}</select></label>
-  ${profile(shop.user)}${field('Email (optional)','email',shop.user?.email,'email')}<p id="checkout-total"></p><button class="primary" ${rows.some(({p,qty})=>!p||qty>p.available)?'disabled':''}>Place order</button></form></section></div>`;
+  const rows=cartRows(), selected=selectedRows();
+  if(!rows.length)return heading('Cart')+'<div class="panel empty"><p>Your cart is empty.</p><a class="primary" href="#shop">Browse products</a></div>';
+  const total=selected.reduce((sum,{p,qty})=>sum+(p?.price||0)*qty,0);
+  const canCheckout=selected.length>0&&selected.every(({p,qty})=>p&&qty<=p.available);
+  return heading(`Cart (${rows.reduce((total,item)=>total+item.qty,0)})`)+
+  `<section class="panel cart-products"><label class="cart-select-all"><input type="checkbox" data-cart-select-all ${selected.length===rows.length?'checked':''}> Select all</label>
+    ${rows.map(({id,p,qty})=>`<article class="shopping-row">
+      <input type="checkbox" data-cart-select="${id}" aria-label="Select ${escape(p?.name||'unavailable product')}" ${excluded.has(id)?'':'checked'}>
+      <span class="shopping-photo">${p?photo(p):''}</span>
+      <div class="shopping-info"><strong>${escape(p?.name||'Unavailable product')}</strong>
+      ${p?`<p>${escape([p.variant,p.unit].filter(Boolean).join(' · '))}</p><strong class="shopping-price">${money(p.price*qty)}</strong>`:''}
+      ${p&&qty>p.available?`<small>${p.available?'Only '+p.available+' available':'Out of stock'}</small>`:''}
+      <div class="shopping-controls"><input aria-label="Quantity for ${escape(p?.name||'item')}" type="number" min="1" max="1000" data-quantity="${id}" value="${qty}"><button class="secondary" data-do="remove" data-id="${id}">Remove</button></div></div>
+    </article>`).join('')}</section>
+    <div class="cart-checkout"><div><small>Subtotal</small><strong>${money(total)}</strong></div>
+    ${canCheckout?`<a class="primary" href="#checkout">Checkout (${selected.length})</a>`:`<button class="primary" disabled>Checkout (${selected.length})</button>`}</div>`;
+}
+function checkout(){
+  const rows=selectedRows();
+  if(!rows.length)return heading('Checkout')+'<div class="panel empty"><p>Select the items you want to order.</p><a class="primary" href="#cart">Back to cart</a></div>';
+  const subtotal=rows.reduce((sum,{p,qty})=>sum+(p?.price||0)*qty,0);
+  return heading('Checkout')+`<div class="panel checkout-panel"><a href="#cart">Back to cart</a><h2>Order summary</h2><p>Subtotal <strong>${money(subtotal)}</strong></p><form data-form="checkout"><label>Fulfillment<select name="mode">${shop.settings.pickup?'<option value="pickup">Shop pickup</option>':''}${shop.settings.delivery?'<option value="delivery">Island delivery</option>':''}</select></label>
+  ${profile(shop.user)}${field('Email (optional)','email',shop.user?.email,'email')}<p id="checkout-total"></p><button class="primary" ${rows.some(({p,qty})=>!p||qty>p.available)?'disabled':''}>Place order</button></form></div>`;
 }
 function checkoutTotal(){
   const total=find('#checkout-total');if(!total)return;
   const isDelivery=find('[name="mode"]').value==='delivery';
   find('[name="address"]').required=isDelivery;
   const delivery=isDelivery?shop.settings.fee:0;
-  const subtotal=cartRows().reduce((sum,{p,qty})=>sum+(p?.price||0)*qty,0);
+  const subtotal=selectedRows().reduce((sum,{p,qty})=>sum+(p?.price||0)*qty,0);
   total.innerHTML=`Delivery ${money(delivery)}<br><strong>Total ${money(subtotal+delivery)}</strong>`;
 }
 function orderList(orders){
@@ -245,6 +280,9 @@ async function renderPage(){
   let html;
   try{
     if(page==='cart')html=basket();
+    else if(page==='checkout')html=checkout();
+    else if(page==='categories')html=categoryPage();
+    else if(page==='you')html=youPage(await api('orders'));
     else if(page==='account')html=account();
     else if(page==='reset')html=auth(true);
     else if(page==='orders')html=heading('My orders',shop.user?'':'Orders placed in this browser appear here.')+`<div class="panel">${orderList(await api('orders'))}</div>`;
@@ -279,16 +317,8 @@ document.addEventListener('click',async e=>{
     if(action==='install')await installApp();
     if(action==='close-menu'||e.target===menuDrawer)menuDrawer.close();
     if(action==='browse')find('#catalog')?.scrollIntoView({behavior:'smooth'});
-    if(action==='drawer-category'){
-      const filter=el.dataset.filter;
-      if(menuDrawer.open)menuDrawer.close();
-      category=value;
-      query='';
-      available=filter==='stock';
-      featuredOnly=filter==='featured';
-      go('shop');
-      window.scrollTo(0,0);
-    }
+    if(action==='category-select'){category=value;await renderPage();}
+    if(action==='browse-category'){category=value;query='';available=false;featuredOnly=false;go('shop');}
     if(action==='category'){category=value;query='';await renderPage();find('.category-strip [aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'nearest'});}
     if(action==='catalog-all'){available=false;featuredOnly=false;await renderPage();}
     if(action==='catalog-featured'){featuredOnly=!featuredOnly;await renderPage();}
@@ -299,11 +329,9 @@ document.addEventListener('click',async e=>{
       const p=shop.products.find(p=>p.id===id);
       if((cart[id]||0)>=p.available)throw Error('Your cart already contains the available quantity');
       cart[id]=(cart[id]||0)+1;persist();header();
-      const dockCart=find('.store-dock a[href="#cart"]');
-      if(dockCart)dockCart.innerHTML=`<span aria-hidden="true">◫</span>Cart <b>${Object.values(cart).reduce((sum,qty)=>sum+qty,0)}</b>`;
       notify(p.name+' added to cart');
     }
-    if(action==='remove'){delete cart[id];persist();await renderPage();}
+    if(action==='remove'){excluded.delete(String(id));delete cart[id];persist();await renderPage();}
     if(action==='logout'){await api('logout',{});await refresh();go('shop');}
     if(action==='edit-product')editProduct(id);
     if(action==='stock')dialog(`<h2>Adjust stock</h2><form data-form="stock" data-id="${id}">${field('Quantity change (use a minus sign to remove stock)','delta','','number','required')}<label>Movement type<select name="kind"><option>Supplier delivery</option><option>Physical count correction</option><option>Damaged stock</option><option>In-person sale</option><option>Return</option></select></label>${field('Notes','note')}<button class="primary">Record movement</button></form>`);
@@ -317,6 +345,15 @@ document.addEventListener('click',async e=>{
 });
 document.addEventListener('change',e=>{
   if(e.target.matches('[name="mode"]'))checkoutTotal();
+  if(e.target.matches('[data-cart-select-all]')){
+    excluded=new Set(e.target.checked?[]:Object.keys(cart));
+    checkoutKey=null;renderPage();
+  }
+  if(e.target.matches('[data-cart-select]')){
+    if(e.target.checked)excluded.delete(e.target.dataset.cartSelect);
+    else excluded.add(e.target.dataset.cartSelect);
+    checkoutKey=null;renderPage();
+  }
   if(e.target.matches('[data-quantity]')){
     const qty=e.target.valueAsNumber;
     if(Number.isInteger(qty)&&qty>=1&&qty<=1000){cart[e.target.dataset.quantity]=qty;persist();}
@@ -335,10 +372,14 @@ document.addEventListener('submit',async e=>{
       case 'reset':await api('reset',data);notify('Password updated');go('account');break;
       case 'profile':await api('profile',data);await refresh();await renderPage();notify('Details saved');break;
       case 'checkout':{
-        const items=cartRows().map(({p,id,qty})=>({id:Number(id),qty,price:p?.price}));
+        const items=selectedRows().map(({p,id,qty})=>({id:Number(id),qty,price:p?.price}));
         checkoutKey??=crypto.randomUUID();
         const result=await api('orders',{...data,items,request:checkoutKey});
-        cart={};persist();await refresh();go('order/'+result.id);break;
+        for(const {id,qty} of items){
+          if(cart[id]>qty)cart[id]-=qty;
+          else{delete cart[id];excluded.delete(String(id));}
+        }
+        persist();await refresh();go('order/'+result.id);break;
       }
       case 'slip':{
         if(data.slip.size>8*1024*1024)throw Error('The file must be 8 MB or smaller');
