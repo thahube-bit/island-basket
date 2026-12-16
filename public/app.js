@@ -134,7 +134,7 @@ function header(){
 }
 function productCard(p, highlight=''){
   const specs=[p.variant,p.unit].filter(Boolean).map(escape).join(' · ');
-  const stock=p.available===0?'Out of stock':p.available<=5?`Only ${p.available} left`:'';
+  const stock=p.inStock?'':'Out of stock';
   return `<article class="product catalog-card ${highlight}">
     <button class="product-photo" data-do="product" data-id="${p.id}" aria-label="View ${escape(p.name)}">
       ${photo(p)}${highlight?'<span class="featured">Featured</span>':''}
@@ -142,7 +142,7 @@ function productCard(p, highlight=''){
     <div class="product-info">
       <button class="product-name" data-do="product" data-id="${p.id}">${escape(p.name)}</button>
       ${specs?`<p>${specs}</p>`:''}
-      <div class="product-bottom"><strong>${money(p.price)}</strong><button class="add" data-do="add" data-id="${p.id}" aria-label="Add ${escape(p.name)} to cart" ${p.available?'':'disabled'}>+</button></div>
+      <div class="product-bottom"><strong>${money(p.price)}</strong><button class="add" data-do="add" data-id="${p.id}" aria-label="Add ${escape(p.name)} to cart" ${p.inStock?'':'disabled'}>+</button></div>
       ${stock?`<small class="catalog-stock">${stock}</small>`:''}
     </div>
   </article>`;
@@ -150,8 +150,8 @@ function productCard(p, highlight=''){
 function storefront(){
   const categories=[...new Set(shop.products.map(p=>p.category))].sort();
   const needle=query.trim().toLowerCase();
-  const favorites=shop.products.filter(p=>p.featured&&p.available>0);
-  const filtered=shop.products.filter(p=>(!category||p.category===category)&&(!available||p.available>0)&&(!featuredOnly||p.featured)&&[p.name,p.description,p.category,p.variant,p.sku].some(s=>String(s||'').toLowerCase().includes(needle)));
+  const favorites=shop.products.filter(p=>p.featured&&p.inStock);
+  const filtered=shop.products.filter(p=>(!category||p.category===category)&&(!available||p.inStock)&&(!featuredOnly||p.featured)&&[p.name,p.description,p.category,p.variant,p.sku].some(s=>String(s||'').toLowerCase().includes(needle)));
   return `<div class="catalog">
     <nav class="category-strip" id="catalog" aria-label="Product categories">${['',...categories].map(c=>`<button class="catalog-tab" aria-pressed="${category===c}" data-do="category" data-value="${escape(c)}">${escape(c||'All')}</button>`).join('')}</nav>
     ${shop.settings.delivery||shop.settings.pickup?`<div class="catalog-services"><span>${shop.settings.delivery&&shop.settings.pickup?'Island delivery or pickup':shop.settings.delivery?'Island delivery':'Shop pickup'}</span><span>Bank transfer</span></div>`:''}
@@ -174,7 +174,7 @@ function product(id){
   const variants=shop.products.filter(item=>item.name===p.name&&item.id!==p.id);
   dialog(`<div class="product-photo detail-photo">${photo(p)}</div><h2>${escape(p.name)}</h2><p>${escape([p.variant,p.unit].filter(Boolean).join(' · '))}</p><p>${escape(p.description)}</p>
     ${variants.length?`<div class="chips">${variants.map(v=>`<button class="chip" data-do="product" data-id="${v.id}">${escape(v.variant||v.unit||v.sku)}</button>`).join('')}</div>`:''}
-    <p><strong>${money(p.price)}</strong> · ${p.available?p.available+' available':'Out of stock'}</p><button class="primary" data-do="add" data-id="${id}" ${p.available?'':'disabled'}>Add to cart</button>`);
+    <p><strong>${money(p.price)}</strong> · ${p.inStock?'In stock':'Out of stock'}</p><button class="primary" data-do="add" data-id="${id}" ${p.inStock?'':'disabled'}>Add to cart</button>`);
 }
 function auth(reset=false){
   if(reset){
@@ -204,7 +204,7 @@ function basket(){
   const rows=cartRows(), selected=selectedRows();
   if(!rows.length)return heading('Cart')+'<div class="panel empty"><p>Your cart is empty.</p><a class="primary" href="#shop">Browse products</a></div>';
   const total=selected.reduce((sum,{p,qty})=>sum+(p?.price||0)*qty,0);
-  const canCheckout=selected.length>0&&selected.every(({p,qty})=>p&&qty<=p.available);
+  const canCheckout=selected.length>0&&selected.every(({p})=>p?.inStock);
   return heading(`Cart (${rows.reduce((total,item)=>total+item.qty,0)})`)+
   `<section class="panel cart-products"><label class="cart-select-all"><input type="checkbox" data-cart-select-all ${selected.length===rows.length?'checked':''}> Select all</label>
     ${rows.map(({id,p,qty})=>`<article class="shopping-row">
@@ -212,7 +212,7 @@ function basket(){
       <span class="shopping-photo">${p?photo(p):''}</span>
       <div class="shopping-info"><strong>${escape(p?.name||'Unavailable product')}</strong>
       ${p?`<p>${escape([p.variant,p.unit].filter(Boolean).join(' · '))}</p><strong class="shopping-price">${money(p.price*qty)}</strong>`:''}
-      ${p&&qty>p.available?`<small>${p.available?'Only '+p.available+' available':'Out of stock'}</small>`:''}
+      ${p&&!p.inStock?'<small>Out of stock</small>':''}
       <div class="shopping-controls"><input aria-label="Quantity for ${escape(p?.name||'item')}" type="number" min="1" max="1000" data-quantity="${id}" value="${qty}"><button class="secondary" data-do="remove" data-id="${id}">Remove</button></div></div>
     </article>`).join('')}</section>
     <div class="cart-checkout"><div><small>Subtotal</small><strong>${money(total)}</strong></div>
@@ -223,7 +223,7 @@ function checkout(){
   if(!rows.length)return heading('Checkout')+'<div class="panel empty"><p>Select the items you want to order.</p><a class="primary" href="#cart">Back to cart</a></div>';
   const subtotal=rows.reduce((sum,{p,qty})=>sum+(p?.price||0)*qty,0);
   return heading('Checkout')+`<div class="panel checkout-panel"><a href="#cart">Back to cart</a><h2>Order summary</h2><p>Subtotal <strong>${money(subtotal)}</strong></p><form data-form="checkout"><label>Fulfillment<select name="mode">${shop.settings.pickup?'<option value="pickup">Shop pickup</option>':''}${shop.settings.delivery?'<option value="delivery">Island delivery</option>':''}</select></label>
-  ${profile(shop.user)}${field('Email (optional)','email',shop.user?.email,'email')}<p id="checkout-total"></p><button class="primary" ${rows.some(({p,qty})=>!p||qty>p.available)?'disabled':''}>Place order</button></form></div>`;
+  ${profile(shop.user)}${field('Email (optional)','email',shop.user?.email,'email')}<p id="checkout-total"></p><button class="primary" ${rows.some(({p})=>!p?.inStock)?'disabled':''}>Place order</button></form></div>`;
 }
 function checkoutTotal(){
   const total=find('#checkout-total');if(!total)return;
@@ -353,7 +353,8 @@ document.addEventListener('click',async e=>{
     if(action==='product')product(id);
     if(action==='add'){
       const p=shop.products.find(p=>p.id===id);
-      if((cart[id]||0)>=p.available)throw Error('Your cart already contains the available quantity');
+      if(!p?.inStock)throw Error('This item is out of stock');
+      if((cart[id]||0)>=1000)throw Error('Maximum cart quantity reached');
       cart[id]=(cart[id]||0)+1;persist();header();
       notify(p.name+' added to cart');
     }

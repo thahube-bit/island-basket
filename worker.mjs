@@ -126,7 +126,7 @@ CREATE INDEX IF NOT EXISTS orders_expiry ON orders(status,deadline);
     const match=route.match(/^\/api\/orders\/([A-Z0-9-]+)(?:\/(slip|action))?$/);
     if(route==='/api/shop'&&method==='GET'){
       const {bank,holder,account,...publicSettings}=shop();
-      return {settings:publicSettings,products:all(stockSql+' WHERE p.active=1 ORDER BY p.featured DESC,p.id DESC').map(({stock,reserved,threshold,...p})=>({...p,available:stock-reserved})),
+      return {settings:publicSettings,products:all(stockSql+' WHERE p.active=1 ORDER BY p.featured DESC,p.id DESC').map(({stock,reserved,threshold,...p})=>({...p,inStock:stock>reserved})),
         user:user?{email:user.email,role:user.role,...parse(user.profile)}:null};
     }
     if(route==='/api/login'){
@@ -187,7 +187,7 @@ CREATE INDEX IF NOT EXISTS orders_expiry ON orders(status,deadline);
         check(!seen.has(item.id),'Duplicate cart item');seen.add(item.id);
         const p=one(stockSql+' WHERE p.id=? AND p.active=1',item.id);
         const qty=integer(item.qty,1,1000,'Invalid quantity');
-        check(p&&p.stock-p.reserved>=qty,'Stock changed. Update your cart and try again.',409);
+        check(p&&p.stock-p.reserved>=qty,'One or more quantities are unavailable. Reduce the quantity or remove the item from your cart and try again.',409);
         check(p.price===item.price,'A price changed. Review your cart and try again.',409);
         return {...p,qty};
       });
