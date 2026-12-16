@@ -1,6 +1,6 @@
 # Island Basket
 
-A single-island storefront and owner dashboard for Cloudflare Workers. Prices are in MVR. Customer accounts, inventory, orders and payment slips persist in the Worker's SQLite-backed Durable Object. The Worker checks order ownership before returning a slip. Uploads are stored in small database chunks.
+A single-island storefront and owner dashboard for Cloudflare Workers. Prices are in MVR. Inventory, orders and payment slips persist in the Worker's SQLite-backed Durable Object. The Worker checks order ownership before returning a slip. Uploads are stored in small database chunks.
 
 ## Cloudflare deployment
 
@@ -16,7 +16,7 @@ Add `SHOP_OWNER_RESET_PASSWORD` as a Production runtime secret with a fresh pass
 
 ## Order flow
 
-Checkout reserves stock. A customer uploads a bank-transfer slip and the owner compares it with the incoming credit. Approval records the bank transaction reference and deducts the stock in the same database transaction. An unpaid order's reservation expires on the next API request after its deadline. Orders under payment review keep their reservations.
+Customers can shop without an account. At checkout they enter their name, mobile number, optional email, and delivery address if applicable. Guest orders appear under **My orders** in the same browser. Checkout reserves stock. A customer uploads a bank-transfer slip and the owner compares it with the incoming credit. Approval records the bank transaction reference and deducts the stock in the same database transaction. An unpaid order's reservation expires on the next API request after its deadline. Orders under payment review keep their reservations.
 
 ## Local preview
 

@@ -29,6 +29,7 @@ async function hash(password,salt='v2.'+secret()){
   }
   return salt+':'+Buffer.from(material).toString('hex');
 }
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const cookie=(token,age)=>'island_session='+token+'; HttpOnly; SameSite=Strict; Secure; Path=/; Max-Age='+age;
 
 async function body(request,limit=12_000_000){
@@ -78,6 +79,8 @@ CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY,order_id TEXT,actor INT
 CREATE TABLE IF NOT EXISTS movements(id INTEGER PRIMARY KEY,product_id INTEGER,actor INTEGER,delta INTEGER,reason TEXT,order_id TEXT,created TEXT);
 CREATE TABLE IF NOT EXISTS slip_chunks(slip_id INTEGER,part INTEGER,bytes BLOB,PRIMARY KEY(slip_id,part));
 CREATE TABLE IF NOT EXISTS auth_attempts(key TEXT PRIMARY KEY,count INTEGER,expires TEXT);
+CREATE TABLE IF NOT EXISTS guest_orders(order_id TEXT PRIMARY KEY, browser_hash TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS guest_orders_browser ON guest_orders(browser_hash);
 CREATE TABLE IF NOT EXISTS owner_recovery(credential_hash TEXT PRIMARY KEY,used_at TEXT);
 CREATE INDEX IF NOT EXISTS orders_owner ON orders(user_id);
 CREATE INDEX IF NOT EXISTS orders_expiry ON orders(status,deadline);
@@ -107,7 +110,7 @@ CREATE INDEX IF NOT EXISTS orders_expiry ON orders(status,deadline);
     return {...order,details:parse(order.details),lines:all('SELECT * FROM lines WHERE order_id=?',order.id),
       slips:all('SELECT id,type,created FROM slips WHERE order_id=? ORDER BY id DESC',order.id),
       events:all('SELECT label,note,created FROM events WHERE order_id=? ORDER BY id',order.id),
-      ...(admin?{email:one('SELECT email FROM users WHERE id=?',order.user_id).email}:{})};
+      ...(admin?{email:one('SELECT email FROM users WHERE id=?',order.user_id)?.email||parse(order.details).email||''}:{})};
   }
   function csv(rows){
     if(!rows.length)return '';
@@ -115,26 +118,23 @@ CREATE INDEX IF NOT EXISTS orders_expiry ON orders(status,deadline);
     const quote=value=>'"'+String(value??'').replace(/^[=+@\-\t\r]/,"'$&").replaceAll('"','""')+'"';
     return [keys.join(','),...rows.map(row=>keys.map(key=>quote(row[key])).join(','))].join('\r\n');
   }
-  function api(route,method,data,user,token,res){
+  function api(route,method,data,user,token,guest,res){
     const owner=user?.role==='owner';
+    const guestHash=guest?digest(guest):'';
+    const ownsOrder=(id,userId)=>userId!=null?user?.id===userId:
+      Boolean(guestHash&&one('SELECT 1 FROM guest_orders WHERE order_id=? AND browser_hash=?',id,guestHash));
     const match=route.match(/^\/api\/orders\/([A-Z0-9-]+)(?:\/(slip|action))?$/);
     if(route==='/api/shop'&&method==='GET'){
       const {bank,holder,account,...publicSettings}=shop();
       return {settings:publicSettings,products:all(stockSql+' WHERE p.active=1 ORDER BY p.featured DESC,p.id DESC').map(({stock,reserved,threshold,...p})=>({...p,available:stock-reserved})),
         user:user?{email:user.email,role:user.role,...parse(user.profile)}:null};
     }
-    if(route==='/api/signup'||route==='/api/login'){
+    if(route==='/api/login'){
       check(method==='POST','Method unavailable',405);
-      const email=clean(data.email,254).toLowerCase(), password=String(data.password??'');
-      check(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)&&password.length>=8&&password.length<=128,'Enter a valid email and an 8–128 character password');
-      let account=one('SELECT id,email,password,role FROM users WHERE email=?',email);
-      if(route.endsWith('signup')){
-        check(!account,'An account already exists for this email',409);
-        const created=run("INSERT INTO users(email,password,role,profile) VALUES(?,?,'customer','{}')",email,data.passwordHash);
-        account={id:created.lastInsertRowid};
-      }else{
-        check(account&&data.verifiedHash===account.password,'Email or password is incorrect',401);
-      }
+      const email=clean(data.email,254).toLowerCase();
+      check(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email),'Enter a valid email');
+      const account=one('SELECT id,password FROM users WHERE email=?',email);
+      check(account&&data.verifiedHash===account.password,'Email or password is incorrect',401);
       const session=secret();
       run('INSERT INTO sessions VALUES(?,?,?)',digest(session),account.id,deadline(60*24*7));
       res.setHeader('Set-Cookie',cookie(session,604800));
@@ -149,25 +149,39 @@ CREATE INDEX IF NOT EXISTS orders_expiry ON orders(status,deadline);
       run('DELETE FROM sessions WHERE user_id=?',reset.user_id);
       return {ok:true};
     }
-    check(user,'Please sign in',401);
     if(route==='/api/logout'&&method==='POST'){
+      check(user,'Please sign in',401);
       run('DELETE FROM sessions WHERE token=?',digest(token));res.setHeader('Set-Cookie',cookie('',0));return {ok:true};
     }
     if(route==='/api/profile'&&method==='POST'){
+      check(user,'Please sign in',401);
       run('UPDATE users SET profile=? WHERE id=?',encode(profile(data)),user.id);return {ok:true};
     }
-    if(route==='/api/orders'&&method==='GET')return all('SELECT * FROM orders WHERE user_id=? ORDER BY created DESC',user.id).map(o=>orderData(o,false));
+    if(route==='/api/orders'&&method==='GET')return all(
+      'SELECT o.* FROM orders o LEFT JOIN guest_orders g ON g.order_id=o.id WHERE o.user_id=? OR g.browser_hash=? ORDER BY o.created DESC',
+      user?.id??null,guestHash).map(o=>orderData(o,false));
     if(route==='/api/orders'&&method==='POST'){
       const settings=shop(), info=profile(data), mode=data.mode;
       check(settings.bank&&settings.holder&&settings.account,'The shop is setting up bank payments');
       check((mode==='pickup'||mode==='delivery')&&settings[mode],'Choose a fulfillment option');
       check(info.name&&/^[+\d][\d ()-]{5,19}$/.test(info.phone)&&(mode==='pickup'||info.address),'Enter your name, phone, and delivery address when applicable');
+      const email=clean(data.email,254);
+      check(!email||/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email),'Enter a valid email or leave it blank');
       check(Array.isArray(data.items)&&data.items.length>0&&data.items.length<=100,'Add items to your cart');
       const request=clean(data.request,64);
-      check(/^[a-f0-9-]{36}$/.test(request),'Invalid checkout request');
-      const id='IB-'+digest(user.id+':'+request).slice(0,12).toUpperCase();
+      check(uuid.test(request),'Invalid checkout request');
+      const browserKey=guest||request;
+      const identity=user?'user:'+user.id:'guest:'+digest(browserKey);
+      const id='IB-'+digest(identity+':'+request).slice(0,12).toUpperCase();
       const existing=one('SELECT * FROM orders WHERE id=?',id);
-      if(existing)return orderData(existing,false);
+      const keepGuestCookie=()=>res.setHeader('Set-Cookie','island_guest='+browserKey+'; HttpOnly; SameSite=Lax; Secure; Path=/; Max-Age=31536000');
+      if(existing){
+        const permitted=user?existing.user_id===user.id:
+          one('SELECT 1 FROM guest_orders WHERE order_id=? AND browser_hash=?',id,digest(browserKey));
+        check(permitted,'Order unavailable',404);
+        if(!user)keepGuestCookie();
+        return orderData(existing,false);
+      }
       const seen=new Set();
       const items=data.items.map(item=>{
         check(!seen.has(item.id),'Duplicate cart item');seen.add(item.id);
@@ -179,15 +193,20 @@ CREATE INDEX IF NOT EXISTS orders_expiry ON orders(status,deadline);
       });
       const fee=mode==='delivery'?settings.fee:0;
       const total=items.reduce((sum,p)=>sum+p.price*p.qty,fee);
-      const details={...info,mode,bank:settings.bank,holder:settings.holder,account:settings.account,instructions:settings.instructions,support:settings.support};
-      run('INSERT INTO orders(id,user_id,status,created,deadline,total,fee,details) VALUES(?,?,?,?,?,?,?,?)',id,user.id,pending[0],now(),deadline(settings.minutes),total,fee,encode(details));
+      const details={...info,email,mode,bank:settings.bank,holder:settings.holder,account:settings.account,instructions:settings.instructions,support:settings.support};
+      run('INSERT INTO orders(id,user_id,status,created,deadline,total,fee,details) VALUES(?,?,?,?,?,?,?,?)',id,user?.id??null,pending[0],now(),deadline(settings.minutes),total,fee,encode(details));
+      if(!user){
+        run('INSERT INTO guest_orders VALUES(?,?)',id,digest(browserKey));
+        keepGuestCookie();
+      }
       for(const p of items)run('INSERT INTO lines VALUES(?,?,?,?,?)',id,p.id,[p.name,p.variant,p.unit].filter(Boolean).join(' · '),p.qty,p.price);
-      event(id,user.id,pending[0]);run('UPDATE users SET profile=? WHERE id=?',encode(info),user.id);
+      event(id,user?.id??null,pending[0]);
+      if(user)run('UPDATE users SET profile=? WHERE id=?',encode(info),user.id);
       return orderData(one('SELECT * FROM orders WHERE id=?',id),false);
     }
     if(route.startsWith('/api/slips/')&&method==='GET'){
       const slip=one('SELECT s.*,o.user_id FROM slips s JOIN orders o ON o.id=s.order_id WHERE s.id=?',route.split('/').at(-1));
-      check(slip&&(owner||slip.user_id===user.id),'Slip unavailable',404);
+      check(slip&&(owner||ownsOrder(slip.order_id,slip.user_id)),'Slip unavailable',404);
       res.writeHead(200,{'Content-Type':slip.type,'Content-Disposition':'attachment; filename="payment-slip.'+({'image/png':'png','image/jpeg':'jpg','application/pdf':'pdf'}[slip.type])+'"'});
       const parts=all('SELECT bytes FROM slip_chunks WHERE slip_id=? ORDER BY part',slip.id);
       res.end(Buffer.concat(parts.map(part=>Buffer.from(part.bytes))));return;
@@ -195,11 +214,11 @@ CREATE INDEX IF NOT EXISTS orders_expiry ON orders(status,deadline);
     if(match){
       const [,id,action]=match;
       const o=one('SELECT * FROM orders WHERE id=?',id);
-      check(o&&(owner||o.user_id===user.id),'Order unavailable',404);
+      check(o&&(owner||ownsOrder(id,o.user_id)),'Order unavailable',404);
       if(method==='GET'&&!action)return orderData(o,owner);
       check(method==='POST','Method unavailable',405);
       if(action==='slip'){
-        check(o.user_id===user.id&&pending.includes(o.status),'This order cannot accept a slip',409);
+        check(ownsOrder(id,o.user_id)&&pending.includes(o.status),'This order cannot accept a slip',409);
         const bytes=Buffer.from(String(data.file??''),'base64');
         const type=bytes.subarray(0,8).equals(Buffer.from('89504e470d0a1a0a','hex'))?'image/png':bytes.subarray(0,3).equals(Buffer.from('ffd8ff','hex'))?'image/jpeg':bytes.subarray(0,5).toString()==='%PDF-'?'application/pdf':'';
         check(type&&bytes.length<=8*1024*1024,'Upload a JPG, PNG or PDF up to 8 MB');
@@ -209,7 +228,7 @@ CREATE INDEX IF NOT EXISTS orders_expiry ON orders(status,deadline);
           const chunk=bytes.subarray(offset,offset+chunkSize);
           run('INSERT INTO slip_chunks VALUES(?,?,?)',lastInsertRowid,offset/chunkSize,chunk.buffer.slice(chunk.byteOffset,chunk.byteOffset+chunk.byteLength));
         }
-        setStatus(o,user.id,'Payment Under Review');
+        setStatus(o,user?.id??null,'Payment Under Review');
       }else{
         check(owner&&action==='action','Owner access required',403);
         ownerAction(o,user.id,data);
@@ -359,7 +378,7 @@ CREATE INDEX IF NOT EXISTS orders_expiry ON orders(status,deadline);
         check(request.headers.get('sec-fetch-site')!=='cross-site','Request origin rejected',403);
         const origin=request.headers.get('origin');
         check(!origin||origin===url.origin,'Request origin rejected',403);
-        const auth=['/api/login','/api/signup','/api/reset'].includes(route);
+        const auth=['/api/login','/api/reset'].includes(route);
         data=await body(request,auth?8192:12_000_000);
         check(data&&typeof data==='object'&&!Array.isArray(data),'Invalid request');
         if(auth){
@@ -389,9 +408,10 @@ CREATE INDEX IF NOT EXISTS orders_expiry ON orders(status,deadline);
       }
       const token=request.headers.get('cookie')?.match(/(?:^|; )island_session=([a-f0-9]{48})(?:;|$)/)?.[1]||'';
       const user=token?one('SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=? AND s.expires>?',digest(token),now()):null;
+      const guest=request.headers.get('cookie')?.match(/(?:^|; )island_guest=([a-f0-9-]+)(?:;|$)/)?.[1]||'';
       transaction(expire);
       const adapter=responseAdapter();
-      const result=transaction(()=>api(route,method,data,user,token,adapter));
+      const result=transaction(()=>api(route,method,data,user,token,uuid.test(guest)?guest:'',adapter));
       if(result===undefined)return adapter.result();
       adapter.setHeader('Content-Type','application/json; charset=utf-8');
       adapter.end(encode(result));

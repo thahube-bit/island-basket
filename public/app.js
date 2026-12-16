@@ -20,7 +20,7 @@ function menuLinks(){
     ${link('shop','Storefront','⌂')}
     ${link('cart','Cart and checkout','▤')}
     ${link('orders','My orders','▧')}
-    ${link('account',shop.user?'My account':'Sign in or register','◉')}</div>
+    ${link('account',shop.user?'My account':'Staff sign-in','◉')}</div>
     ${shop.user?.role==='owner'?`<div class="menu-group"><p>Owner</p>
     ${link('owner/overview','Dashboard','▦',page==='owner'||page==='owner/overview')}
     ${link('owner/orders','Order management','▧')}
@@ -53,7 +53,7 @@ function header(){
   find('#header').innerHTML=`<div class="top"><div class="wrap top-inner"><span>⌖ &nbsp; ${escape(shop.settings.island)}, Maldives</span><span>Prices in MVR</span></div></div>
     <div class="wrap nav"><button class="menu-toggle secondary" data-do="open-menu" aria-label="Open shop menu" aria-haspopup="dialog" aria-controls="menu-drawer">☰</button><a href="#shop" class="brand"><span class="brand-icon">▦</span>${escape(shop.settings.name)}</a>
     <form id="search" class="search"><input aria-label="Search products" name="query" placeholder="Search products" value="${escape(query)}"><button aria-label="Search">⌕</button></form>
-    <nav aria-label="Main navigation"><a href="#orders">Orders</a><a href="#account">${shop.user?'Account':'Sign in'}</a>${shop.user?.role==='owner'?'<a href="#owner">Owner</a>':''}<a class="cart-link" href="#cart">Cart <b>${count}</b></a></nav></div>`;
+    <nav aria-label="Main navigation"><a href="#orders">Orders</a><a href="#account">${shop.user?'Account':'Staff sign-in'}</a>${shop.user?.role==='owner'?'<a href="#owner">Owner</a>':''}<a class="cart-link" href="#cart">Cart <b>${count}</b></a></nav></div>`;
   const menu=menuLinks();
   find('#sidebar').innerHTML=menu;
   if(!menuDrawer.open)menuDrawer.innerHTML='<button class="close" data-do="close-menu" aria-label="Close menu">×</button><strong class="drawer-brand">'+escape(shop.settings.name)+'</strong>'+menu;
@@ -78,8 +78,8 @@ function product(id){
     <p><strong>${money(p.price)}</strong> · ${p.available?p.available+' available':'Out of stock'}</p><button class="primary" data-do="add" data-id="${id}" ${p.available?'':'disabled'}>Add to cart</button>`);
 }
 function auth(reset=false){
-  return heading(reset?'Reset password':'Your account')+`<div class="panel narrow">${reset?`<p>Contact the shop for a reset code. ${escape(shop.settings.support)}</p><form data-form="reset">${field('Reset code','code','','text','required')}${field('New password','password','','password','required minlength="8"')}<button class="primary">Reset password</button></form>`:
-    `<form data-form="auth">${field('Email','email','','email','required autocomplete="email"')}${field('Password','password','','password','required minlength="8" maxlength="128"')}<div class="actions"><button class="primary" name="action" value="login">Sign in</button><button class="secondary" name="action" value="signup">Create account</button></div></form><p><a href="#reset">Forgot password?</a></p>`}</div>`;
+  return heading(reset?'Reset password':'Staff sign-in')+`<div class="panel narrow">${reset?`<p>Contact the shop for a reset code. ${escape(shop.settings.support)}</p><form data-form="reset">${field('Reset code','code','','text','required')}${field('New password','password','','password','required minlength="8"')}<button class="primary">Reset password</button></form>`:
+    `<form data-form="auth">${field('Email','email','','email','required autocomplete="email"')}${field('Password','password','','password','required minlength="8" maxlength="128"')}<button class="primary">Sign in</button></form><p><a href="#reset">Forgot password?</a></p>`}</div>`;
 }
 function profile(user){return field('Full name','name',user?.name,'text','required')+field('Mobile number','phone',user?.phone,'tel','required')+field('House name or address','address',user?.address)+field('Directions (optional)','directions',user?.directions);}
 function account(){return shop.user?heading('Your account')+`<div class="panel narrow"><p>${escape(shop.user.email)}</p><form data-form="profile">${profile(shop.user)}<button class="primary">Save details</button></form><button class="secondary spaced" data-do="logout">Sign out</button></div>`:auth();}
@@ -88,12 +88,14 @@ function basket(){
   const rows=cartRows(), subtotal=rows.reduce((sum,{p,qty})=>sum+(p?.price||0)*qty,0);
   if(!rows.length)return heading('Your cart')+'<div class="panel empty"><p>Your cart is empty.</p><a class="primary" href="#shop">Browse products</a></div>';
   return heading('Your cart')+`<div class="split"><section class="panel">${rows.map(({id,p,qty})=>`<div class="cart-row"><div><strong>${escape(p?.name||'Unavailable product')}</strong><p>${p?money(p.price)+' each · '+escape([p.variant,p.unit].filter(Boolean).join(' · ')):'Remove this item to continue'}</p>${p&&qty>p.available?'<small>Quantity exceeds available stock</small>':''}</div><input aria-label="Quantity" type="number" min="1" max="1000" data-quantity="${id}" value="${qty}"><button class="secondary" data-do="remove" data-id="${id}">Remove</button></div>`).join('')}</section>
-  <section class="panel"><h2>Order summary</h2><p>Subtotal <strong>${money(subtotal)}</strong></p>${shop.user?`<form data-form="checkout"><label>Fulfillment<select name="mode">${shop.settings.pickup?'<option value="pickup">Shop pickup</option>':''}${shop.settings.delivery?'<option value="delivery">Island delivery</option>':''}</select></label>
-  ${profile(shop.user)}<p id="checkout-total"></p><button class="primary" ${rows.some(({p,qty})=>!p||qty>p.available)?'disabled':''}>Place order</button></form>`:'<a href="#account" class="primary">Sign in to checkout</a>'}</section></div>`;
+  <section class="panel"><h2>Order summary</h2><p>Subtotal <strong>${money(subtotal)}</strong></p><form data-form="checkout"><label>Fulfillment<select name="mode">${shop.settings.pickup?'<option value="pickup">Shop pickup</option>':''}${shop.settings.delivery?'<option value="delivery">Island delivery</option>':''}</select></label>
+  ${profile(shop.user)}${field('Email (optional)','email',shop.user?.email,'email')}<p id="checkout-total"></p><button class="primary" ${rows.some(({p,qty})=>!p||qty>p.available)?'disabled':''}>Place order</button></form></section></div>`;
 }
 function checkoutTotal(){
   const total=find('#checkout-total');if(!total)return;
-  const delivery=find('[name="mode"]').value==='delivery'?shop.settings.fee:0;
+  const isDelivery=find('[name="mode"]').value==='delivery';
+  find('[name="address"]').required=isDelivery;
+  const delivery=isDelivery?shop.settings.fee:0;
   const subtotal=cartRows().reduce((sum,{p,qty})=>sum+(p?.price||0)*qty,0);
   total.innerHTML=`Delivery ${money(delivery)}<br><strong>Total ${money(subtotal+delivery)}</strong>`;
 }
@@ -106,6 +108,7 @@ function orderView(o){
   <p><strong>${d.mode==='delivery'?'Island delivery':'Shop pickup'}</strong> · ${escape(d.name)} · ${escape(d.phone)}</p><p>${escape(d.mode==='delivery'?[d.address,d.directions].filter(Boolean).join(' · '):d.instructions)}</p>
   <h3>Order history</h3><ol class="timeline">${o.events.map(e=>`<li><strong>${escape(e.label)}</strong> · ${date(e.created)}${e.note?`<p>${escape(e.note)}</p>`:''}</li>`).join('')}</ol></section>
   <section class="panel"><h2>Bank transfer</h2><dl><dt>Bank</dt><dd>${escape(d.bank)}</dd><dt>Account holder</dt><dd>${escape(d.holder)}</dd><dt>Account number</dt><dd>${escape(d.account)}</dd><dt>Transfer amount</dt><dd>${money(o.total)}</dd><dt>Payment reference</dt><dd>${o.id}</dd>${pending.includes(o.status)?`<dt>Upload by (Maldives time)</dt><dd>${date(o.deadline)}</dd>`:''}</dl>
+  ${o.user_id==null&&!owner?'<p>Open My orders in this browser to return to this order.</p>':''}
   ${d.support?`<p>Payment support · ${escape(d.support)}</p>`:''}${o.refund?`<p>Refund recorded · ${money(o.refund)}</p>`:''}
   ${pending.includes(o.status)&&!owner?`<form data-form="slip"><label>Payment slip (JPG, PNG or PDF, maximum 8 MB)<input name="slip" type="file" accept="image/jpeg,image/png,application/pdf" required></label><button class="primary">Upload slip</button><progress hidden max="100"></progress></form>`:''}
   ${o.slips.map(s=>`<p><a href="/api/slips/${s.id}">Download slip · ${date(s.created)}</a></p>`).join('')}
@@ -152,7 +155,7 @@ async function renderPage(){
     if(page==='cart')html=basket();
     else if(page==='account')html=account();
     else if(page==='reset')html=auth(true);
-    else if(page==='orders')html=shop.user?heading('My orders')+`<div class="panel">${orderList(await api('orders'))}</div>`:auth();
+    else if(page==='orders')html=heading('My orders',shop.user?'':'Orders placed in this browser appear here.')+`<div class="panel">${orderList(await api('orders'))}</div>`;
     else if(page.startsWith('order/')){order=await api('orders/'+encodeURIComponent(page.split('/')[1]));html=orderView(order);}
     else if((page==='owner'||page.startsWith('owner/'))&&shop.user?.role==='owner'){
       tab=Object.hasOwn(ownerPages,page.split('/')[1])?ownerPages[page.split('/')[1]]:'Overview';
@@ -219,7 +222,7 @@ document.addEventListener('submit',async e=>{
   try{
     switch(form.id==='search'?'search':form.dataset.form){
       case 'search':query=data.query;category='';go('shop');break;
-      case 'auth':await api(data.action||'login',data);await refresh();go(Object.keys(cart).length?'cart':'shop');break;
+      case 'auth':await api('login',data);await refresh();go(shop.user?.role==='owner'?'owner/overview':'orders');break;
       case 'reset':await api('reset',data);notify('Password updated');go('account');break;
       case 'profile':await api('profile',data);await refresh();await renderPage();notify('Details saved');break;
       case 'checkout':{
