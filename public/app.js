@@ -178,17 +178,9 @@ function product(id){
 }
 function auth(reset=false){
   if(reset){
-    const support=shop.settings.support;
-    return heading('Sign-in help')+`<div class="panel narrow">
-      <h2>Shop owner</h2>
-      <p>In Cloudflare, open <strong>Workers &amp; Pages → island-basket → Settings → Runtime variables and secrets</strong>. Add <code>SHOP_OWNER_RESET_PASSWORD</code> as a Production secret with a new password of at least 12 characters, then deploy.</p>
-      <p>Sign in with your owner email and the new password. After sign-in succeeds, remove the reset secret.</p>
-      <p><a href="https://dash.cloudflare.com/">Open Cloudflare</a> · <a href="#account">Back to sign-in</a></p>
-      <p>Shopping and placing orders do not require an account. <a href="#orders">View orders from this browser</a>.</p>
-      <details class="spaced"><summary>Reset an older customer account</summary>
-        <p>Ask the shop owner to generate a reset code manually.${support?' Contact '+escape(support)+'.':''}</p>
-        <form data-form="reset">${field('Reset code','code','','text','required')}${field('New password','password','','password','required minlength="8" maxlength="128" autocomplete="new-password"')}<button class="primary">Reset password</button></form>
-      </details>
+    return heading('Reset password')+`<div class="panel narrow">
+      <form data-form="reset">${field('Reset code','code','','text','required')}${field('New password','password','','password','required minlength="8" maxlength="128" autocomplete="new-password"')}<button class="primary">Reset password</button></form>
+      <p class="spaced"><a href="#account">Back to sign-in</a></p>
     </div>`;
   }
   return heading('Staff sign-in')+`<div class="panel narrow">
