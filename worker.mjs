@@ -284,6 +284,12 @@ CREATE INDEX IF NOT EXISTS orders_expiry ON orders(status,deadline);
   }
   function adminApi(route,method,data,actor,res){
     if(route==='/api/admin'&&method==='GET')return {settings:shop(),products:all(stockSql+' ORDER BY p.name,p.variant'),orders:all('SELECT * FROM orders ORDER BY created DESC').map(o=>orderData(o,true)),movements:all('SELECT m.*,p.name,p.sku FROM movements m JOIN products p ON p.id=m.product_id ORDER BY m.id DESC')};
+    if(route==='/api/admin/users'&&method==='GET'){
+      return all('SELECT email,role,profile FROM users ORDER BY email').map(({email,role,profile})=>{
+        const {name,phone}=parse(profile);
+        return {email,role,name:name||'',phone:phone||''};
+      });
+    }
     if(route==='/api/admin/settings'&&method==='POST'){
       const settings={};for(const key of ['name','island','bank','holder','account','support','instructions','hours'])settings[key]=clean(data[key],500);
       check(settings.name&&settings.island,'Enter the shop and island names');

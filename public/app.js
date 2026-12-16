@@ -8,7 +8,6 @@ let cart=JSON.parse(localStorage.getItem('island-cart')||'{}');
 let checkoutKey=null, toastTimer, featuredOnly=false;
 const pending=['Awaiting Payment','Payment Needs Correction'];
 const dialogs=find('#dialog');
-const menuDrawer=find('#menu-drawer');
 let excluded=new Set();
 let installPrompt;
 let installed=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
@@ -25,7 +24,6 @@ if('serviceWorker' in navigator){
   navigator.serviceWorker.register('/sw.js').catch(error=>console.warn('App installation setup failed',error));
 }
 async function installApp(){
-  if(menuDrawer.open)menuDrawer.close();
   if(installPrompt){
     const prompt=installPrompt;
     installPrompt=null;
@@ -43,7 +41,9 @@ async function installApp(){
   dialog(`<h2>Install Island Basket</h2><p>${instructions}</p>`);
 }
 const ownerPages={
-  overview:'Overview',orders:'Orders',payments:'Payments',inventory:'Inventory',reports:'Reports',settings:'Settings'
+  overview:['Overview','Owner dashboard'],orders:['Orders','Order management'],
+  payments:['Payments','Payment verification'],inventory:['Inventory','Products and stock'],
+  reports:['Reports','Reports'],users:['Users','Registered users'],settings:['Settings','Shop settings']
 };
 function categoryPage(){
   const groups=new Map();
@@ -71,7 +71,7 @@ function categoryPage(){
 function customerNav(){
   const page=route();
   const active=page==='categories'?'categories':['cart','checkout'].includes(page)?'cart':
-    ['you','orders','account','reset'].includes(page)||page.startsWith('order/')?'you':'shop';
+    ['you','orders','account','reset'].includes(page)||page.startsWith('order/')||page==='owner'||page.startsWith('owner/')?'you':'shop';
   return `<nav class="store-dock" aria-label="Shop navigation">${[
     ['shop','Home','⌂'],['categories','Categories','▦'],['you','You','◎'],['cart','Cart','◫']
   ].map(([path,label,icon])=>{
@@ -85,28 +85,23 @@ function youPage(orders){
     ${orders.length?orderList(orders.slice(0,1)):'<p>Orders placed in this browser appear here.</p>'}
     ${shop.settings.support?`<div class="you-row"><strong>Shop support</strong><span>${escape(shop.settings.support)}</span></div>`:''}
     ${installed?'':'<button class="you-row" data-do="install">Install app <span>↓</span></button>'}
-    ${shop.user?.role==='owner'?'<a class="you-row" href="#owner/overview">Owner dashboard <span>›</span></a>':''}
     <a class="you-row" href="#account">${shop.user?'Account settings':'Staff sign-in'} <span>›</span></a>
-  </div>`;
+  </div>`+(shop.user?.role==='owner'?ownerLinks():'');
 }
-function menuLinks(){
-  const page=route();
-  const link=(path,label,icon,active=page===path)=>`<a href="#${path}" ${active?'aria-current="page"':''}><span aria-hidden="true">${icon}</span>${label}</a>`;
-  return `<nav class="side-links" aria-label="Shop modules">
-    <div class="menu-group"><p>Shop</p>
-    ${link('shop','Storefront','⌂')}
-    ${link('cart','Cart and checkout','▤')}
-    ${link('orders','My orders','▧')}
-    ${installed?'':'<button class="install-link" data-do="install"><span aria-hidden="true">↓</span>Install app</button>'}
-    ${link('account',shop.user?'My account':'Staff sign-in','◉')}</div>
-    ${shop.user?.role==='owner'?`<div class="menu-group"><p>Owner</p>
-    ${link('owner/overview','Dashboard','▦',page==='owner'||page==='owner/overview')}
-    ${link('owner/orders','Order management','▧')}
-    ${link('owner/payments','Payment verification','✓')}
-    ${link('owner/inventory','Products and stock','◈')}
-    ${link('owner/reports','Reports','▥')}
-    ${link('owner/settings','Shop settings','⚙')}</div>`:''}
-  </nav>`;
+function ownerLinks(){
+  return `<section class="panel you-page owner-links" aria-labelledby="owner-tools-heading">
+    <h2 id="owner-tools-heading">Manage your shop</h2>
+    ${Object.entries(ownerPages).map(([path,[,label]])=>`<a class="you-row" href="#owner/${path}">${label}<span aria-hidden="true">›</span></a>`).join('')}
+  </section>`;
+}
+function registeredUsers(users){
+  return heading('Registered users',`${users.length} ${users.length===1?'account':'accounts'}`)+
+    `<div class="panel you-page"><p>Guest shoppers appear in Order management when they place an order.</p>
+    ${users.length?`<ul class="registered-users">${users.map(user=>`<li>
+      <div><strong>${escape(user.name||user.email)}</strong>${user.name?`<p>${escape(user.email)}</p>`:''}
+      ${user.phone?`<p>${escape(user.phone)}</p>`:''}</div>
+      <span class="badge">${escape(user.role==='owner'?'Owner':'Customer')}</span>
+    </li>`).join('')}</ul>`:'<p>No registered accounts.</p>'}</div>`;
 }
 const field=(label,name,value='',type='text',extra='')=>`<label>${label}<input name="${name}" type="${type}" value="${escape(value)}" ${extra}></label>`;
 const checkbox=(label,name,checked)=>`<label class="check"><input type="checkbox" name="${name}" ${checked?'checked':''}>${label}</label>`;
@@ -127,18 +122,14 @@ function dialog(content){dialogs.innerHTML='<button class="close" data-do="close
 function heading(title,subtitle=''){return `<div class="page-title"><h1>${escape(title)}</h1>${subtitle?`<p>${escape(subtitle)}</p>`:''}</div>`;}
 function header(){
   const count=Object.values(cart).reduce((a,b)=>a+b,0);
-  const managing=shop.user?.role==='owner'&&(/^owner(?:\/|$)/.test(route())||route().startsWith('order/'));
   document.body.classList.toggle('catalog-page',route()==='shop');
-  document.body.classList.toggle('customer-shell',!managing);
+  document.body.classList.add('customer-shell');
   document.body.classList.toggle('customer-cart',route()==='cart');
   find('#header').innerHTML=`<div class="top"><div class="wrap top-inner"><span>⌖ &nbsp; ${escape(shop.settings.island)}, Maldives</span><span>Prices in MVR</span></div></div>
-    <div class="wrap nav"><button class="menu-toggle secondary" data-do="open-menu" aria-label="Open shop menu" aria-haspopup="dialog" aria-controls="menu-drawer">☰</button><a href="#shop" class="brand"><span class="brand-icon">▦</span>${escape(shop.settings.name)}</a>
+    <div class="wrap nav"><a href="#shop" class="brand"><span class="brand-icon">▦</span>${escape(shop.settings.name)}</a>
     <form id="search" class="search"><input aria-label="Search products" name="query" placeholder="Search products" value="${escape(query)}"><button aria-label="Search">⌕</button></form>
     <nav aria-label="Main navigation"><a href="#orders">Orders</a><a href="#account">${shop.user?'Account':'Staff sign-in'}</a>${shop.user?.role==='owner'?'<a href="#owner">Owner</a>':''}<a class="cart-link" href="#cart">Cart <b>${count}</b></a></nav></div>`;
-  const menu=managing?menuLinks():'';
-  find('#sidebar').innerHTML=menu;
-  if(!menuDrawer.open)menuDrawer.innerHTML='<button class="close" data-do="close-menu" aria-label="Close menu">×</button><strong class="drawer-brand">'+escape(shop.settings.name)+'</strong>'+menu;
-  find('#customer-nav').innerHTML=managing?'':customerNav();
+  find('#customer-nav').innerHTML=customerNav();
   find('#footer').innerHTML=`<div class="wrap footer-inner"><strong>${escape(shop.settings.name)}</strong><span>${escape(shop.settings.island)} · Maldives</span>${shop.settings.support?`<span>Shop support · ${escape(shop.settings.support)}</span>`:''}</div>`;
 }
 function productCard(p, highlight=''){
@@ -304,8 +295,11 @@ async function renderPage(){
     else if(page==='orders')html=heading('My orders',shop.user?'':'Orders placed in this browser appear here.')+`<div class="panel">${orderList(await api('orders'))}</div>`;
     else if(page.startsWith('order/')){order=await api('orders/'+encodeURIComponent(page.split('/')[1]));html=orderView(order);}
     else if((page==='owner'||page.startsWith('owner/'))&&shop.user?.role==='owner'){
-      tab=Object.hasOwn(ownerPages,page.split('/')[1])?ownerPages[page.split('/')[1]]:'Overview';
-      admin=await api('admin');html=ownerView();
+      const key=page.split('/')[1];
+      tab=Object.hasOwn(ownerPages,key)?ownerPages[key][0]:'Overview';
+      if(tab==='Users')html=registeredUsers(await api('admin/users'));
+      else{admin=await api('admin');html=ownerView();}
+      html='<p class="owner-back"><a href="#you">‹ Back to You</a></p>'+html;
     }
     else html=storefront();
   }catch(error){html=heading('Unable to open this page')+`<p>${escape(error.message)}</p><a href="#shop">Return to the shop</a>`;}
@@ -324,14 +318,11 @@ function uploadSlip(id,file,progress){
   });
 }
 document.addEventListener('click',async e=>{
-  if(menuDrawer.open&&e.target.closest('#menu-drawer a'))menuDrawer.close();
   const el=e.target.closest('[data-do]');if(!el)return;
   const action=el.dataset.do,id=Number(el.dataset.id),value=el.dataset.value;
   try{
     if(action==='close')dialogs.close();
-    if(action==='open-menu')menuDrawer.showModal();
     if(action==='install')await installApp();
-    if(action==='close-menu'||e.target===menuDrawer)menuDrawer.close();
     if(action==='browse')find('#catalog')?.scrollIntoView({behavior:'smooth'});
     if(action==='category-select'){category=value;await renderPage();}
     if(action==='browse-category'){category=value;query='';available=false;featuredOnly=false;go('shop');}
@@ -423,9 +414,7 @@ document.addEventListener('submit',async e=>{
     if(form.dataset.form==='slip')form.querySelector('progress').hidden=true;
   }finally{if(button)button.disabled=false;}
 });
-menuDrawer.addEventListener('click',event=>{if(event.target===menuDrawer)menuDrawer.close();});
 window.addEventListener('hashchange',()=>{
-  if(menuDrawer.open)menuDrawer.close();
   from='';to='';
   window.scrollTo(0,0);renderPage();
 });
