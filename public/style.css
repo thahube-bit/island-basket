@@ -119,3 +119,7 @@ output{overflow-wrap:anywhere}
 .drawer-brand{display:block;margin:.4rem 0 1.25rem;font-size:1.15rem}
 @media(max-width:950px){.workspace{display:block;width:min(1200px,calc(100% - 48px))}#sidebar{display:none}.menu-toggle{display:inline-flex}.nav{gap:.65rem}}
 @media(max-width:560px){.workspace{width:calc(100% - 24px)}.menu-toggle{padding:.35rem .5rem}.nav nav a:not(.cart-link){display:none}.nav nav{margin-left:auto}.search{flex-basis:100%}}
+
+.install-link{display:flex;align-items:center;gap:.55rem;width:100%;border:0;background:transparent;color:var(--green);font-size:.9rem;font-weight:650;padding:.52rem .6rem;border-radius:.55rem;text-align:left}
+.install-link span{width:1.15rem;text-align:center}
+.install-link:hover,.install-link:focus-visible{background:var(--mint)}

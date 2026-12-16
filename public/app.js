@@ -9,6 +9,38 @@ let checkoutKey=null, toastTimer;
 const pending=['Awaiting Payment','Payment Needs Correction'];
 const dialogs=find('#dialog');
 const menuDrawer=find('#menu-drawer');
+let installPrompt;
+let installed=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+window.addEventListener('beforeinstallprompt',event=>{
+  event.preventDefault();
+  installPrompt=event;
+});
+window.addEventListener('appinstalled',()=>{
+  installed=true;
+  installPrompt=null;
+  document.querySelectorAll('[data-do="install"]').forEach(button=>button.remove());
+});
+if('serviceWorker' in navigator){
+  navigator.serviceWorker.register('/sw.js').catch(error=>console.warn('App installation setup failed',error));
+}
+async function installApp(){
+  if(menuDrawer.open)menuDrawer.close();
+  if(installPrompt){
+    const prompt=installPrompt;
+    installPrompt=null;
+    const result=await prompt.prompt();
+    if(result.outcome==='accepted'){
+      installed=true;
+      document.querySelectorAll('[data-do="install"]').forEach(button=>button.remove());
+    }
+    return;
+  }
+  const ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+  const instructions=ios
+    ?'In Safari, tap Share, then Add to Home Screen.'
+    :'In Chrome, open the ⋮ menu, select Add to Home screen, then tap Install.';
+  dialog(`<h2>Install Island Basket</h2><p>${instructions}</p>`);
+}
 const ownerPages={
   overview:'Overview',orders:'Orders',payments:'Payments',inventory:'Inventory',reports:'Reports',settings:'Settings'
 };
@@ -20,6 +52,7 @@ function menuLinks(){
     ${link('shop','Storefront','⌂')}
     ${link('cart','Cart and checkout','▤')}
     ${link('orders','My orders','▧')}
+    ${installed?'':'<button class="install-link" data-do="install"><span aria-hidden="true">↓</span>Install app</button>'}
     ${link('account',shop.user?'My account':'Staff sign-in','◉')}</div>
     ${shop.user?.role==='owner'?`<div class="menu-group"><p>Owner</p>
     ${link('owner/overview','Dashboard','▦',page==='owner'||page==='owner/overview')}
@@ -184,6 +217,7 @@ document.addEventListener('click',async e=>{
   try{
     if(action==='close')dialogs.close();
     if(action==='open-menu')menuDrawer.showModal();
+    if(action==='install')await installApp();
     if(action==='close-menu'||e.target===menuDrawer)menuDrawer.close();
     if(action==='browse')find('#catalog')?.scrollIntoView({behavior:'smooth'});
     if(action==='category'){category=value;query='';await renderPage();}
