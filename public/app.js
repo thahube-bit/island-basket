@@ -5,7 +5,7 @@ const date = time => time?new Date(time).toLocaleString('en-GB',{timeZone:'India
 const day = time => new Intl.DateTimeFormat('sv-SE',{timeZone:'Indian/Maldives'}).format(new Date(time));
 let shop, admin, order, category='', query='', available=false, tab='Overview', adminQuery='', statusFilter='', from='', to='';
 let cart=JSON.parse(localStorage.getItem('island-cart')||'{}');
-let checkoutKey=null, toastTimer;
+let checkoutKey=null, toastTimer, featuredOnly=false;
 const pending=['Awaiting Payment','Payment Needs Correction'];
 const dialogs=find('#dialog');
 const menuDrawer=find('#menu-drawer');
@@ -63,7 +63,6 @@ function menuLinks(){
     ${link('owner/settings','Shop settings','⚙')}</div>`:''}
   </nav>`;
 }
-const icons={'Groceries':'◈','Fresh food':'✿','Household':'⌂','Personal care':'✦'};
 const field=(label,name,value='',type='text',extra='')=>`<label>${label}<input name="${name}" type="${type}" value="${escape(value)}" ${extra}></label>`;
 const checkbox=(label,name,checked)=>`<label class="check"><input type="checkbox" name="${name}" ${checked?'checked':''}>${label}</label>`;
 const badge=status=>`<span class="badge ${['Completed','Processing'].includes(status)?'green':''}">${escape(status)}</span>`;
@@ -83,6 +82,7 @@ function dialog(content){dialogs.innerHTML='<button class="close" data-do="close
 function heading(title,subtitle=''){return `<div class="page-title"><h1>${escape(title)}</h1>${subtitle?`<p>${escape(subtitle)}</p>`:''}</div>`;}
 function header(){
   const count=Object.values(cart).reduce((a,b)=>a+b,0);
+  document.body.classList.toggle('catalog-page',route()==='shop');
   find('#header').innerHTML=`<div class="top"><div class="wrap top-inner"><span>⌖ &nbsp; ${escape(shop.settings.island)}, Maldives</span><span>Prices in MVR</span></div></div>
     <div class="wrap nav"><button class="menu-toggle secondary" data-do="open-menu" aria-label="Open shop menu" aria-haspopup="dialog" aria-controls="menu-drawer">☰</button><a href="#shop" class="brand"><span class="brand-icon">▦</span>${escape(shop.settings.name)}</a>
     <form id="search" class="search"><input aria-label="Search products" name="query" placeholder="Search products" value="${escape(query)}"><button aria-label="Search">⌕</button></form>
@@ -92,16 +92,47 @@ function header(){
   if(!menuDrawer.open)menuDrawer.innerHTML='<button class="close" data-do="close-menu" aria-label="Close menu">×</button><strong class="drawer-brand">'+escape(shop.settings.name)+'</strong>'+menu;
   find('#footer').innerHTML=`<div class="wrap footer-inner"><strong>${escape(shop.settings.name)}</strong><span>${escape(shop.settings.island)} · Maldives</span>${shop.settings.support?`<span>Shop support · ${escape(shop.settings.support)}</span>`:''}</div>`;
 }
+function productCard(p, highlight=''){
+  const specs=[p.variant,p.unit].filter(Boolean).map(escape).join(' · ');
+  const stock=p.available===0?'Out of stock':p.available<=5?`Only ${p.available} left`:'';
+  return `<article class="product catalog-card ${highlight}">
+    <button class="product-photo" data-do="product" data-id="${p.id}" aria-label="View ${escape(p.name)}">
+      ${photo(p)}${highlight?'<span class="featured">Featured</span>':''}
+    </button>
+    <div class="product-info">
+      <button class="product-name" data-do="product" data-id="${p.id}">${escape(p.name)}</button>
+      ${specs?`<p>${specs}</p>`:''}
+      <div class="product-bottom"><strong>${money(p.price)}</strong><button class="add" data-do="add" data-id="${p.id}" aria-label="Add ${escape(p.name)} to cart" ${p.available?'':'disabled'}>+</button></div>
+      ${stock?`<small class="catalog-stock">${stock}</small>`:''}
+    </div>
+  </article>`;
+}
 function storefront(){
   const categories=[...new Set(shop.products.map(p=>p.category))].sort();
   const needle=query.trim().toLowerCase();
-  const filtered=shop.products.filter(p=>(!category||p.category===category)&&(!available||p.available>0)&&[p.name,p.description,p.category,p.variant,p.sku].some(s=>String(s||'').toLowerCase().includes(needle)));
-  return `<section class="hero"><div><span class="eyebrow">SHOP LOCAL · ${escape(shop.settings.island.toUpperCase())}</span><h1>Everyday essentials,<br>close to home.</h1><p>Shop your island favourites and choose how to receive your order at checkout.</p><button class="primary" data-do="browse">Browse products <span>↗</span></button></div><div class="hero-art" aria-hidden="true"><div class="sun"></div><div class="basket">🧺</div><span class="fruit one">🥥</span><span class="fruit two">🍊</span><span class="fruit three">🍌</span></div></section>
-  <div class="section-head" id="catalog"><div><h2>Shop by category</h2></div></div>
-  <div class="chips">${['',...categories].map(c=>`<button class="chip ${category===c?'selected':''}" data-do="category" data-value="${escape(c)}"><span>${icons[c]||'▦'}</span>${escape(c||'All products')}</button>`).join('')}</div>
-  <div class="section-head"><div><h2>${escape(needle?'Search results':category||'All products')}</h2><p>${filtered.length} ${filtered.length===1?'product':'products'}</p></div><button class="chip ${available?'selected':''}" data-do="available">In stock only</button></div>
-  <div class="grid">${filtered.map(p=>`<article class="product"><button class="product-photo" data-do="product" data-id="${p.id}" aria-label="View ${escape(p.name)}">${photo(p)}${p.featured?'<span class="featured">Featured</span>':''}</button><div class="product-info"><small>${escape(p.category)}</small><button class="product-name" data-do="product" data-id="${p.id}">${escape(p.name)}</button><p>${escape([p.variant,p.unit].filter(Boolean).join(' · '))}</p><div class="product-bottom"><strong>${money(p.price)}</strong><button class="add" data-do="add" data-id="${p.id}" aria-label="Add ${escape(p.name)} to cart" ${p.available?'':'disabled'}>+</button></div>${p.available?'':'<small>Out of stock</small>'}</div></article>`).join('')}</div>
-  ${filtered.length?'':'<div class="panel empty">No products match your search.</div>'}`;
+  const favorites=shop.products.filter(p=>p.featured&&p.available>0);
+  const filtered=shop.products.filter(p=>(!category||p.category===category)&&(!available||p.available>0)&&(!featuredOnly||p.featured)&&[p.name,p.description,p.category,p.variant,p.sku].some(s=>String(s||'').toLowerCase().includes(needle)));
+  const count=Object.values(cart).reduce((sum,quantity)=>sum+quantity,0);
+  return `<div class="catalog">
+    <nav class="category-strip" id="catalog" aria-label="Product categories">${['',...categories].map(c=>`<button class="catalog-tab" aria-pressed="${category===c}" data-do="category" data-value="${escape(c)}">${escape(c||'All')}</button>`).join('')}</nav>
+    ${shop.settings.delivery||shop.settings.pickup?`<div class="catalog-services"><span>${shop.settings.delivery&&shop.settings.pickup?'Island delivery or pickup':shop.settings.delivery?'Island delivery':'Shop pickup'}</span><span>Bank transfer</span></div>`:''}
+    ${!needle&&!category&&!available&&!featuredOnly&&favorites.length?`<section class="catalog-feature"><h2>Featured products</h2><div class="grid catalog-grid">${favorites.slice(0,2).map(p=>productCard(p,'catalog-highlight')).join('')}</div></section>`:''}
+    <section aria-labelledby="catalog-heading">
+      <div class="catalog-heading"><h2 id="catalog-heading">${escape(needle?'Search results':category||'Shop products')}</h2><span>${filtered.length} ${filtered.length===1?'item':'items'}</span></div>
+      <div class="catalog-filters" aria-label="Product filters">
+        <button class="chip ${!available&&!featuredOnly?'selected':''}" aria-pressed="${!available&&!featuredOnly}" data-do="catalog-all">All items</button>
+        ${shop.products.some(p=>p.featured)?`<button class="chip ${featuredOnly?'selected':''}" aria-pressed="${featuredOnly}" data-do="catalog-featured">Featured</button>`:''}
+        <button class="chip ${available?'selected':''}" aria-pressed="${available}" data-do="available">In stock</button>
+      </div>
+      ${filtered.length?`<div class="grid catalog-grid">${filtered.map(p=>productCard(p)).join('')}</div>`:`<div class="panel empty">${shop.products.length?'No products match your filters.':'Products will appear here when the shop adds them.'}</div>`}
+    </section>
+  </div>
+  <nav class="store-dock" aria-label="Quick shop navigation">
+    <button data-do="catalog-home"><span aria-hidden="true">⌂</span>Shop</button>
+    <button data-do="browse"><span aria-hidden="true">▦</span>Categories</button>
+    <a href="#orders"><span aria-hidden="true">▧</span>Orders</a>
+    <a href="#cart"><span aria-hidden="true">◫</span>Cart${count?` <b>${count}</b>`:''}</a>
+  </nav>`;
 }
 function product(id){
   const p=shop.products.find(p=>p.id===id);
@@ -220,13 +251,19 @@ document.addEventListener('click',async e=>{
     if(action==='install')await installApp();
     if(action==='close-menu'||e.target===menuDrawer)menuDrawer.close();
     if(action==='browse')find('#catalog')?.scrollIntoView({behavior:'smooth'});
-    if(action==='category'){category=value;query='';await renderPage();}
+    if(action==='category'){category=value;query='';await renderPage();find('.category-strip [aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'nearest'});}
+    if(action==='catalog-all'){available=false;featuredOnly=false;await renderPage();}
+    if(action==='catalog-featured'){featuredOnly=!featuredOnly;await renderPage();}
+    if(action==='catalog-home'){category='';query='';available=false;featuredOnly=false;await renderPage();window.scrollTo(0,0);}
     if(action==='available'){available=!available;await renderPage();}
     if(action==='product')product(id);
     if(action==='add'){
       const p=shop.products.find(p=>p.id===id);
       if((cart[id]||0)>=p.available)throw Error('Your cart already contains the available quantity');
-      cart[id]=(cart[id]||0)+1;persist();header();notify(p.name+' added to cart');
+      cart[id]=(cart[id]||0)+1;persist();header();
+      const dockCart=find('.store-dock a[href="#cart"]');
+      if(dockCart)dockCart.innerHTML=`<span aria-hidden="true">◫</span>Cart <b>${Object.values(cart).reduce((sum,qty)=>sum+qty,0)}</b>`;
+      notify(p.name+' added to cart');
     }
     if(action==='remove'){delete cart[id];persist();await renderPage();}
     if(action==='logout'){await api('logout',{});await refresh();go('shop');}
@@ -255,7 +292,7 @@ document.addEventListener('submit',async e=>{
   if(button)button.disabled=true;
   try{
     switch(form.id==='search'?'search':form.dataset.form){
-      case 'search':query=data.query;category='';go('shop');break;
+      case 'search':query=data.query;category='';available=false;featuredOnly=false;go('shop');break;
       case 'auth':await api('login',data);await refresh();go(shop.user?.role==='owner'?'owner/overview':'orders');break;
       case 'reset':await api('reset',data);notify('Password updated');go('account');break;
       case 'profile':await api('profile',data);await refresh();await renderPage();notify('Details saved');break;
