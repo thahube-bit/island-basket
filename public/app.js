@@ -44,6 +44,32 @@ async function installApp(){
 const ownerPages={
   overview:'Overview',orders:'Orders',payments:'Payments',inventory:'Inventory',reports:'Reports',settings:'Settings'
 };
+function customerMenu(){
+  const byCategory=new Map();
+  for(const product of shop.products){
+    if(!product.category)continue;
+    if(!byCategory.has(product.category))byCategory.set(product.category,[]);
+    byCategory.get(product.category).push(product);
+  }
+  const browse=(label,name='',filter='')=>`<button class="category-menu-choice" data-do="drawer-category" data-value="${escape(name)}" data-filter="${filter}">${escape(label)}</button>`;
+  const categories=[...byCategory].sort(([a],[b])=>a.localeCompare(b));
+  return `<nav class="category-menu" aria-label="Shop categories and links">
+    ${browse('All products')}
+    ${categories.map(([name,products])=>`<details class="category-menu-section" ${category===name?'open':''}>
+      <summary>${escape(name)}</summary>
+      <div class="category-menu-options">
+        ${browse('View all',name)}
+        ${products.some(p=>p.available>0)?browse('In stock',name,'stock'):''}
+        ${products.some(p=>p.featured)?browse('Featured',name,'featured'):''}
+      </div>
+    </details>`).join('')}
+    ${shop.products.some(p=>p.featured)?browse('Featured products','','featured'):''}
+    <a class="category-menu-choice" href="#orders">My orders</a>
+    <a class="category-menu-choice" href="#cart">Cart and checkout</a>
+    ${installed?'':'<button class="category-menu-choice" data-do="install">Install app</button>'}
+    <a class="category-menu-choice" href="#account">${shop.user?'My account':'Staff sign-in'}</a>
+  </nav>`;
+}
 function menuLinks(){
   const page=route();
   const link=(path,label,icon,active=page===path)=>`<a href="#${path}" ${active?'aria-current="page"':''}><span aria-hidden="true">${icon}</span>${label}</a>`;
@@ -87,9 +113,11 @@ function header(){
     <div class="wrap nav"><button class="menu-toggle secondary" data-do="open-menu" aria-label="Open shop menu" aria-haspopup="dialog" aria-controls="menu-drawer">☰</button><a href="#shop" class="brand"><span class="brand-icon">▦</span>${escape(shop.settings.name)}</a>
     <form id="search" class="search"><input aria-label="Search products" name="query" placeholder="Search products" value="${escape(query)}"><button aria-label="Search">⌕</button></form>
     <nav aria-label="Main navigation"><a href="#orders">Orders</a><a href="#account">${shop.user?'Account':'Staff sign-in'}</a>${shop.user?.role==='owner'?'<a href="#owner">Owner</a>':''}<a class="cart-link" href="#cart">Cart <b>${count}</b></a></nav></div>`;
-  const menu=menuLinks();
+  const customer=shop.user?.role!=='owner';
+  const menu=customer?customerMenu():menuLinks();
   find('#sidebar').innerHTML=menu;
-  if(!menuDrawer.open)menuDrawer.innerHTML='<button class="close" data-do="close-menu" aria-label="Close menu">×</button><strong class="drawer-brand">'+escape(shop.settings.name)+'</strong>'+menu;
+  menuDrawer.classList.toggle('category-drawer',customer);
+  if(!menuDrawer.open)menuDrawer.innerHTML='<div class="drawer-heading"><strong class="drawer-brand">'+escape(shop.settings.name)+'</strong><button class="close" data-do="close-menu" aria-label="Close menu">×</button></div>'+menu;
   find('#footer').innerHTML=`<div class="wrap footer-inner"><strong>${escape(shop.settings.name)}</strong><span>${escape(shop.settings.island)} · Maldives</span>${shop.settings.support?`<span>Shop support · ${escape(shop.settings.support)}</span>`:''}</div>`;
 }
 function productCard(p, highlight=''){
@@ -129,7 +157,7 @@ function storefront(){
   </div>
   <nav class="store-dock" aria-label="Quick shop navigation">
     <button data-do="catalog-home"><span aria-hidden="true">⌂</span>Shop</button>
-    <button data-do="browse"><span aria-hidden="true">▦</span>Categories</button>
+    <button data-do="open-menu" aria-haspopup="dialog" aria-controls="menu-drawer"><span aria-hidden="true">▦</span>Categories</button>
     <a href="#orders"><span aria-hidden="true">▧</span>Orders</a>
     <a href="#cart"><span aria-hidden="true">◫</span>Cart${count?` <b>${count}</b>`:''}</a>
   </nav>`;
@@ -251,6 +279,16 @@ document.addEventListener('click',async e=>{
     if(action==='install')await installApp();
     if(action==='close-menu'||e.target===menuDrawer)menuDrawer.close();
     if(action==='browse')find('#catalog')?.scrollIntoView({behavior:'smooth'});
+    if(action==='drawer-category'){
+      const filter=el.dataset.filter;
+      if(menuDrawer.open)menuDrawer.close();
+      category=value;
+      query='';
+      available=filter==='stock';
+      featuredOnly=filter==='featured';
+      go('shop');
+      window.scrollTo(0,0);
+    }
     if(action==='category'){category=value;query='';await renderPage();find('.category-strip [aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'nearest'});}
     if(action==='catalog-all'){available=false;featuredOnly=false;await renderPage();}
     if(action==='catalog-featured'){featuredOnly=!featuredOnly;await renderPage();}
