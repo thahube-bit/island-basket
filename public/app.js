@@ -186,8 +186,24 @@ function product(id){
     <p><strong>${money(p.price)}</strong> · ${p.available?p.available+' available':'Out of stock'}</p><button class="primary" data-do="add" data-id="${id}" ${p.available?'':'disabled'}>Add to cart</button>`);
 }
 function auth(reset=false){
-  return heading(reset?'Reset password':'Staff sign-in')+`<div class="panel narrow">${reset?`<p>Contact the shop for a reset code. ${escape(shop.settings.support)}</p><form data-form="reset">${field('Reset code','code','','text','required')}${field('New password','password','','password','required minlength="8"')}<button class="primary">Reset password</button></form>`:
-    `<form data-form="auth">${field('Email','email','','email','required autocomplete="email"')}${field('Password','password','','password','required minlength="8" maxlength="128"')}<button class="primary">Sign in</button></form><p><a href="#reset">Forgot password?</a></p>`}</div>`;
+  if(reset){
+    const support=shop.settings.support;
+    return heading('Sign-in help')+`<div class="panel narrow">
+      <h2>Shop owner</h2>
+      <p>In Cloudflare, open <strong>Workers &amp; Pages → island-basket → Settings → Runtime variables and secrets</strong>. Add <code>SHOP_OWNER_RESET_PASSWORD</code> as a Production secret with a new password of at least 12 characters, then deploy.</p>
+      <p>Sign in with your owner email and the new password. After sign-in succeeds, remove the reset secret.</p>
+      <p><a href="https://dash.cloudflare.com/">Open Cloudflare</a> · <a href="#account">Back to sign-in</a></p>
+      <p>Shopping and placing orders do not require an account. <a href="#orders">View orders from this browser</a>.</p>
+      <details class="spaced"><summary>Reset an older customer account</summary>
+        <p>Ask the shop owner to generate a reset code manually.${support?' Contact '+escape(support)+'.':''}</p>
+        <form data-form="reset">${field('Reset code','code','','text','required')}${field('New password','password','','password','required minlength="8" maxlength="128" autocomplete="new-password"')}<button class="primary">Reset password</button></form>
+      </details>
+    </div>`;
+  }
+  return heading('Staff sign-in')+`<div class="panel narrow">
+    <form data-form="auth">${field('Email','email','','email','required autocomplete="email"')}${field('Password','password','','password','required minlength="8" maxlength="128" autocomplete="current-password"')}<button class="primary">Sign in</button></form>
+    <p><a href="#reset">Forgot password?</a></p>
+  </div>`;
 }
 function profile(user){return field('Full name','name',user?.name,'text','required')+field('Mobile number','phone',user?.phone,'tel','required')+field('House name or address','address',user?.address)+field('Directions (optional)','directions',user?.directions);}
 function account(){return shop.user?heading('Your account')+`<div class="panel narrow"><p>${escape(shop.user.email)}</p><form data-form="profile">${profile(shop.user)}<button class="primary">Save details</button></form><button class="secondary spaced" data-do="logout">Sign out</button></div>`:auth();}
@@ -263,7 +279,7 @@ function ownerView(){
     Reports:()=>`<div class="panel"><form data-form="filter" class="filters">${field('From','from',from,'date')}${field('To','to',to,'date')}<button class="secondary">Filter</button></form><div class="stats"><div><small>Verified sales</small><strong>${money(orders.filter(o=>within(o.verified)).reduce((sum,o)=>sum+o.total,0))}</strong></div><div><small>Orders completed</small><strong>${orders.filter(o=>o.events.some(e=>e.label==='Completed'&&within(e.created))).length}</strong></div><div><small>Orders with refunds recorded</small><strong>${orders.filter(o=>o.events.some(e=>e.label==='Refund recorded'&&within(e.created))).length}</strong></div></div><div class="actions">${['orders','inventory','movements'].map(x=>`<a class="secondary" href="/api/admin/${x}.csv">Export ${x} CSV</a>`).join('')}</div><h3>Stock movements</h3><div class="table-wrap"><table><thead><tr><th>Time</th><th>SKU</th><th>Quantity</th><th>Reason</th><th>Order</th></tr></thead><tbody>${admin.movements.filter(m=>within(m.created)).map(m=>`<tr><td>${date(m.created)}</td><td>${escape(m.sku)}</td><td>${m.delta}</td><td>${escape(m.reason)}</td><td>${escape(m.order_id)}</td></tr>`).join('')}</tbody></table></div></div>`,
     Settings:()=>`<div class="split"><section class="panel"><h2>Shop settings</h2><form data-form="settings">${[['Shop name','name'],['Island','island'],['Bank name','bank'],['Account holder','holder'],['Account number','account'],['Support contact','support'],['Pickup instructions','instructions'],['Payment review hours','hours']].map(([label,key])=>field(label,key,admin.settings[key])).join('')}
     ${checkbox('Enable pickup','pickup',admin.settings.pickup)}${checkbox('Enable delivery','delivery',admin.settings.delivery)}${field('Delivery fee (MVR)','fee',admin.settings.fee/100,'number','min="0" step="0.01" required')}${field('Payment window (minutes)','minutes',admin.settings.minutes,'number','min="1" required')}<button class="primary">Save settings</button></form></section>
-    <section class="panel"><h2>Customer password reset</h2><p>Generate a one-time code and share it with the customer once you verify their identity.</p><form data-form="generate-reset">${field('Customer email','email','','email','required')}<button class="secondary">Generate code</button><output id="reset-code"></output></form></section></div>`
+    <section class="panel"><h2>Reset an older customer account</h2><p>After confirming the customer’s identity, generate a one-time code and send it to them directly. Guest shoppers do not need a code.</p><form data-form="generate-reset">${field('Customer email','email','','email','required')}<button class="secondary">Generate code</button><output id="reset-code"></output></form></section></div>`
   })[tab]();
 }
 function editProduct(id){
