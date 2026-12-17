@@ -126,7 +126,7 @@ function header(){
   document.body.classList.add('customer-shell');
   document.body.classList.toggle('customer-cart',route()==='cart');
   find('#header').innerHTML=`<div class="top"><div class="wrap top-inner"><span>⌖ &nbsp; ${escape(shop.settings.island)}, Maldives</span><span>Prices in MVR</span></div></div>
-    <div class="wrap nav"><a href="#shop" class="brand"><span class="brand-icon">▦</span>${escape(shop.settings.name)}</a>
+    <div class="wrap nav"><a href="#shop" class="brand"><img class="brand-icon" src="/brand-icon-192.png" width="38" height="38" alt="">${escape(shop.settings.name)}</a>
     <form id="search" class="search"><input aria-label="Search products" name="query" placeholder="Search products" value="${escape(query)}"><button aria-label="Search">⌕</button></form>
     <nav aria-label="Main navigation"><a href="#orders">Orders</a><a href="#account">${shop.user?'Account':'Staff sign-in'}</a>${shop.user?.role==='owner'?'<a href="#owner">Owner</a>':''}<a class="cart-link" href="#cart">Cart <b>${count}</b></a></nav></div>`;
   find('#customer-nav').innerHTML=customerNav();
@@ -178,9 +178,17 @@ function product(id){
 }
 function auth(reset=false){
   if(reset){
-    return heading('Reset password')+`<div class="panel narrow">
-      <form data-form="reset">${field('Reset code','code','','text','required')}${field('New password','password','','password','required minlength="8" maxlength="128" autocomplete="new-password"')}<button class="primary">Reset password</button></form>
-      <p class="spaced"><a href="#account">Back to sign-in</a></p>
+    const support=shop.settings.support;
+    return heading('Sign-in help')+`<div class="panel narrow">
+      <h2>Shop owner</h2>
+      <p>In Cloudflare, open <strong>Workers &amp; Pages → island-basket → Settings → Runtime variables and secrets</strong>. Add <code>SHOP_OWNER_RESET_PASSWORD</code> as a Production secret with a new password of at least 12 characters, then deploy.</p>
+      <p>Sign in with your owner email and the new password. After sign-in succeeds, remove the reset secret.</p>
+      <p><a href="https://dash.cloudflare.com/">Open Cloudflare</a> · <a href="#account">Back to sign-in</a></p>
+      <p>Shopping and placing orders do not require an account. <a href="#orders">View orders from this browser</a>.</p>
+      <details class="spaced"><summary>Reset an older customer account</summary>
+        <p>Ask the shop owner to generate a reset code manually.${support?' Contact '+escape(support)+'.':''}</p>
+        <form data-form="reset">${field('Reset code','code','','text','required')}${field('New password','password','','password','required minlength="8" maxlength="128" autocomplete="new-password"')}<button class="primary">Reset password</button></form>
+      </details>
     </div>`;
   }
   return heading('Staff sign-in')+`<div class="panel narrow">
@@ -430,4 +438,14 @@ window.addEventListener('hashchange',()=>{
   from='';to='';
   window.scrollTo(0,0);renderPage();
 });
-try{await refresh();await renderPage();}catch(error){find('#main').textContent=error.message;}
+const openingBrand=find('#opening-brand');
+const brandShown=new Promise(resolve=>setTimeout(resolve,550));
+try{
+  await refresh();
+  await renderPage();
+}catch(error){
+  find('#main').textContent=error.message;
+}finally{
+  await brandShown;
+  openingBrand?.remove();
+}

@@ -236,3 +236,8 @@ output{overflow-wrap:anywhere}
   body:has(.payment-receipt) :is(.workspace,#main,.payment-receipt){width:100%;max-width:none;margin:0;padding:0;border:0}
   .payment-receipt tr{break-inside:avoid}
 }
+
+.brand .brand-icon{object-fit:contain}
+#opening-brand{position:fixed;inset:0;z-index:10;display:grid;place-items:center;background:#064c40;pointer-events:none;animation:opening-brand-limit 3s step-end forwards}
+#opening-brand img{display:block;width:min(100vw,100svh,520px);height:auto}
+@keyframes opening-brand-limit{to{visibility:hidden}}
