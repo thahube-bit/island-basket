@@ -105,6 +105,12 @@ CREATE INDEX IF NOT EXISTS orders_expiry ON orders(status,deadline);
   function check(ok,message,status=400){if(!ok)throw Object.assign(new Error(message),{status});}
   const clean=(value,max=250)=>String(value??'').trim().slice(0,max);
   function integer(value,min,max,message){check(Number.isSafeInteger(value)&&value>=min&&value<=max,message);return value;}
+  function temuLink(value){
+  const link=String(value??'').trim();
+  if(!link)return '';
+  if(link.length>2000)return null;
+  try{const u=new URL(link);return u.protocol==='https:'&&(u.hostname==='temu.com'||u.hostname.endsWith('.temu.com'))&&!u.username&&!u.password&&!u.port?u.href:null;}catch{return null;}
+}
   const deadline=minutes=>new Date(Date.now()+minutes*60000).toISOString();
   function orderData(order,admin){
     return {...order,details:parse(order.details),lines:all('SELECT * FROM lines WHERE order_id=?',order.id),
@@ -125,7 +131,8 @@ CREATE INDEX IF NOT EXISTS orders_expiry ON orders(status,deadline);
       Boolean(guestHash&&one('SELECT 1 FROM guest_orders WHERE order_id=? AND browser_hash=?',id,guestHash));
     const match=route.match(/^\/api\/orders\/([A-Z0-9-]+)(?:\/(slip|action))?$/);
     if(route==='/api/shop'&&method==='GET'){
-      const {bank,holder,account,...publicSettings}=shop();
+      const {bank,holder,account,temuDrafts,temuEnabled,temuDeals,...publicSettings}=shop();
+      publicSettings.temuDeals=temuEnabled&&Array.isArray(temuDeals)?temuDeals:[];
       return {settings:publicSettings,products:all(stockSql+' WHERE p.active=1 ORDER BY p.featured DESC,p.id DESC').map(({stock,reserved,threshold,...p})=>({...p,inStock:stock>reserved})),
         user:user?{email:user.email,role:user.role,...parse(user.profile)}:null};
     }
@@ -290,8 +297,26 @@ CREATE INDEX IF NOT EXISTS orders_expiry ON orders(status,deadline);
         return {email,role,name:name||'',phone:phone||''};
       });
     }
+    if(route==='/api/admin/temu-deals'&&method==='POST'){
+      check(Array.isArray(data.rows)&&data.rows.length<=20,'Enter up to 20 deals');
+      const rows=data.rows.map(row=>{
+        check(row&&typeof row==='object','Invalid product');
+        const name=clean(row.name,100),category=clean(row.category,60),description=clean(row.description,240);
+        const url=temuLink(row.url);
+        check(url!==null,'Use a valid HTTPS Temu affiliate link');
+        let image=clean(row.image,2000);
+        if(image){let u;try{u=new URL(image);}catch{}check(u&&u.protocol==='https:'&&!u.username&&!u.password,'Use a valid HTTPS image URL');}
+        check(!url||(name&&category),'Linked products require a name and category');
+        return {name,category,description,url,image};
+      });
+      const settings=shop();
+      settings.temuEnabled=data.enabled===true;
+      settings.temuDrafts=rows;
+      settings.temuDeals=rows.filter(row=>row.url&&row.name&&row.category);
+      run('UPDATE settings SET data=? WHERE id=1',encode(settings));return {ok:true};
+    }
     if(route==='/api/admin/settings'&&method==='POST'){
-      const settings={};for(const key of ['name','island','bank','holder','account','support','instructions','hours'])settings[key]=clean(data[key],500);
+      const settings=shop();for(const key of ['name','island','bank','holder','account','support','instructions','hours'])settings[key]=clean(data[key],500);
       check(settings.name&&settings.island,'Enter the shop and island names');
       settings.delivery=Boolean(data.delivery);settings.pickup=Boolean(data.pickup);
       check(settings.delivery||settings.pickup,'Enable at least one fulfillment option');
