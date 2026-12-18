@@ -241,3 +241,8 @@ output{overflow-wrap:anywhere}
 #opening-brand{position:fixed;inset:0;z-index:10;display:grid;place-items:center;background:#064c40;pointer-events:none;animation:opening-brand-limit 3s step-end forwards}
 #opening-brand img{display:block;width:min(100vw,100svh,520px);height:auto}
 @keyframes opening-brand-limit{to{visibility:hidden}}
+
+/* Temu affiliate deals */
+#customer-nav .store-dock.with-deals{grid-template-columns:repeat(5,minmax(0,1fr))}
+.deal-banner{display:flex;gap:.6rem;align-items:center;justify-content:space-between;padding:.85rem 1rem;border-radius:.8rem;background:#fff1e6;color:#753a20;margin-bottom:.8rem;border:1px solid #efc8ad;flex-wrap:wrap}
+.deal-banner span{font-size:.85rem}.deal-disclosure{border-left:4px solid #d85934;margin-bottom:1.4rem}.deal-disclosure p{margin:.4rem 0 0;font-size:.9rem}.deal-section{margin:1.5rem 0}.deal-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:.9rem}.deal-card{display:flex;flex-direction:column;align-items:flex-start;gap:.5rem}.deal-card img{width:100%;aspect-ratio:4/3;object-fit:contain;background:#f7f7f4;border-radius:.6rem}.deal-card h3,.deal-card p{margin:0;overflow-wrap:anywhere}.deal-card .primary{margin-top:auto;width:100%;text-align:center}.deal-edit{border:1px solid var(--line);border-radius:.7rem;min-width:0;display:grid;gap:.55rem;padding:.85rem}.deal-edit legend{font-weight:700;color:var(--green)}
