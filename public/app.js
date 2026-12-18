@@ -40,10 +40,24 @@ async function installApp(){
     :'In Chrome, open the ⋮ menu, select Add to Home screen, then tap Install.';
   dialog(`<h2>Install Island Basket</h2><p>${instructions}</p>`);
 }
+const starterDeals=[["Kitchen","Sink organizer"],["Kitchen","Silicone food covers"],["Kitchen","Spice jar organizer"],["Kitchen","Oil dispenser"],["Kitchen","Dish drying mat"],["Storage","Vacuum storage bags"],["Storage","Foldable clothes storage bag"],["Storage","Space-saving hangers"],["Storage","Drawer dividers"],["Storage","Under-bed organizer"],["Bathroom","Drain hair catcher"],["Bathroom","Adhesive shower shelf"],["Bathroom","Soap holder"],["Bathroom","Toothbrush holder"],["Bathroom","Silicone toilet brush"],["Cleaning","Wall-mounted mop holder"],["Cleaning","Microfiber cleaning cloths"],["Cleaning","Window cleaning squeegee"],["Cleaning","Reusable lint remover"],["Cleaning","Flexible dusting brush"]];
+function dealsPage(){
+  const deals=shop.settings.temuDeals||[];
+  const groups=[...new Set(deals.map(d=>d.category))];
+  return heading('Temu Deals','Household finds selected by Island Basket')+
+    `<div class="panel deal-disclosure"><strong>Affiliate disclosure</strong><p>Island Basket may earn a commission from qualifying purchases made through these links. You will complete your purchase on Temu, not Island Basket. Check the current price, delivery location, returns and eligibility on Temu.</p></div>`+
+    (deals.length?groups.map(group=>`<section class="deal-section"><h2>${escape(group)}</h2><div class="deal-grid">${deals.filter(d=>d.category===group).map(d=>`<article class="panel deal-card">${d.image?`<img src="${escape(d.image)}" alt="${escape(d.name)}" loading="lazy" referrerpolicy="no-referrer">`:''}<h3>${escape(d.name)}</h3>${d.description?`<p>${escape(d.description)}</p>`:''}<a class="primary" href="${escape(d.url)}" target="_blank" rel="sponsored noopener noreferrer">View on Temu ↗</a></article>`).join('')}</div></section>`).join(''):'<div class="panel empty"><p>No affiliate deals are available yet.</p><a class="secondary" href="#shop">Back to shop</a></div>');
+}
+function ownerDeals(){
+  const saved=admin.settings.temuDeals||[];
+  const rows=(admin.settings.temuDrafts||starterDeals.map(([category,name])=>({category,name}))).slice();
+  while(rows.length<20)rows.push({});
+  return `<div class="panel"><p>Join the <a href="https://www.temu.com/affiliate_recruit.html" target="_blank" rel="noopener noreferrer">Temu Affiliate Programme</a>, copy your approved product referral links and paste them below. Only entries with a valid Temu link will appear when publishing is enabled. Add images only when you have permission. Prices and checkout remain on Temu.</p><p>${admin.settings.temuEnabled?saved.length:0} published deals. Unlinked entries are private starter ideas.</p><form data-form="temu-deals">${checkbox('Publish Temu Deals on the storefront','enabled',admin.settings.temuEnabled)}<div class="deal-grid">${rows.map((d,i)=>`<fieldset class="deal-edit"><legend>Product ${i+1}</legend>${field('Name','name'+i,d.name)}${field('Category','category'+i,d.category)}${field('Short description','description'+i,d.description)}${field('Temu affiliate URL','url'+i,d.url,'url')}${field('Approved image URL (optional)','image'+i,d.image,'url')}</fieldset>`).join('')}</div><button class="primary">Save Temu deals</button></form></div>`;
+}
 const ownerPages={
   overview:['Overview','Owner dashboard'],orders:['Orders','Order management'],
   payments:['Payments','Payment verification'],inventory:['Inventory','Products and stock'],
-  reports:['Reports','Reports'],users:['Users','Registered users'],settings:['Settings','Shop settings']
+  reports:['Reports','Reports'],users:['Users','Registered users'],settings:['Settings','Shop settings'],deals:['Temu Deals','Manage Temu deals']
 };
 function categoryPage(){
   const groups=new Map();
@@ -70,10 +84,10 @@ function categoryPage(){
 }
 function customerNav(){
   const page=route();
-  const active=page==='categories'?'categories':['cart','checkout'].includes(page)?'cart':
+  const active=page==='deals'?'deals':page==='categories'?'categories':['cart','checkout'].includes(page)?'cart':
     ['you','orders','account','reset'].includes(page)||page.startsWith('order/')||page.startsWith('receipt/')||page==='owner'||page.startsWith('owner/')?'you':'shop';
-  return `<nav class="store-dock" aria-label="Shop navigation">${[
-    ['shop','Home','⌂'],['categories','Categories','▦'],['you','You','◎'],['cart','Cart','◫']
+  return `<nav class="store-dock ${shop.settings.temuDeals?.length?'with-deals':''}" aria-label="Shop navigation">${[
+    ['shop','Home','⌂'],['categories','Categories','▦'],...(shop.settings.temuDeals?.length?[['deals','Deals','◇']]:[]),['you','You','◎'],['cart','Cart','◫']
   ].map(([path,label,icon])=>{
     const count=Object.values(cart).reduce((sum,qty)=>sum+qty,0);
     return `<a href="#${path}" ${active===path?'aria-current="page"':''}><span aria-hidden="true">${icon}</span>${label}${path==='cart'&&count?` <b>${count}</b>`:''}</a>`;
@@ -128,7 +142,7 @@ function header(){
   find('#header').innerHTML=`<div class="top"><div class="wrap top-inner"><span>⌖ &nbsp; ${escape(shop.settings.island)}, Maldives</span><span>Prices in MVR</span></div></div>
     <div class="wrap nav"><a href="#shop" class="brand"><img class="brand-icon" src="/brand-icon-192.png" width="38" height="38" alt="">${escape(shop.settings.name)}</a>
     <form id="search" class="search"><input aria-label="Search products" name="query" placeholder="Search products" value="${escape(query)}"><button aria-label="Search">⌕</button></form>
-    <nav aria-label="Main navigation"><a href="#orders">Orders</a><a href="#account">${shop.user?'Account':'Staff sign-in'}</a>${shop.user?.role==='owner'?'<a href="#owner">Owner</a>':''}<a class="cart-link" href="#cart">Cart <b>${count}</b></a></nav></div>`;
+    <nav aria-label="Main navigation">${shop.settings.temuDeals?.length?'<a href="#deals">Temu Deals</a>':''}<a href="#orders">Orders</a><a href="#account">${shop.user?'Account':'Staff sign-in'}</a>${shop.user?.role==='owner'?'<a href="#owner">Owner</a>':''}<a class="cart-link" href="#cart">Cart <b>${count}</b></a></nav></div>`;
   find('#customer-nav').innerHTML=customerNav();
   find('#footer').innerHTML=`<div class="wrap footer-inner"><strong>${escape(shop.settings.name)}</strong><span>${escape(shop.settings.island)} · Maldives</span>${shop.settings.support?`<span>Shop support · ${escape(shop.settings.support)}</span>`:''}</div>`;
 }
@@ -153,6 +167,7 @@ function storefront(){
   const favorites=shop.products.filter(p=>p.featured&&p.inStock);
   const filtered=shop.products.filter(p=>(!category||p.category===category)&&(!available||p.inStock)&&(!featuredOnly||p.featured)&&[p.name,p.description,p.category,p.variant,p.sku].some(s=>String(s||'').toLowerCase().includes(needle)));
   return `<div class="catalog">
+    ${shop.settings.temuDeals?.length?`<a href="#deals" class="deal-banner"><strong>Temu household finds</strong><span>Explore affiliate deals ›</span></a>`:''}
     <nav class="category-strip" id="catalog" aria-label="Product categories">${['',...categories].map(c=>`<button class="catalog-tab" aria-pressed="${category===c}" data-do="category" data-value="${escape(c)}">${escape(c||'All')}</button>`).join('')}</nav>
     ${shop.settings.delivery||shop.settings.pickup?`<div class="catalog-services"><span>${shop.settings.delivery&&shop.settings.pickup?'Island delivery or pickup':shop.settings.delivery?'Island delivery':'Shop pickup'}</span><span>Bank transfer</span></div>`:''}
     ${!needle&&!category&&!available&&!featuredOnly&&favorites.length?`<section class="catalog-feature"><h2>Featured products</h2><div class="grid catalog-grid">${favorites.slice(0,2).map(p=>productCard(p,'catalog-highlight')).join('')}</div></section>`:''}
@@ -285,6 +300,7 @@ function ownerView(){
     Orders:()=>`<div class="panel"><form data-form="filter" class="filters">${field('Search orders','query',adminQuery)}${field('From','from',from,'date')}${field('To','to',to,'date')}<label>Status<select name="status"><option value="">All statuses</option>${[...new Set(orders.map(o=>o.status))].map(s=>`<option ${s===statusFilter?'selected':''}>${escape(s)}</option>`).join('')}</select></label><button class="secondary">Filter</button></form>${orderList(filtered)}</div>`,
     Inventory:()=>`<div class="panel"><div class="section-head"><h2>Catalog and stock</h2><button class="primary" data-do="edit-product">Add product</button></div><div class="table-wrap"><table><thead><tr><th>Product / SKU</th><th>Price</th><th>On hand</th><th>Reserved</th><th>Available</th><th>Actions</th></tr></thead><tbody>${products.map(p=>`<tr><td><strong>${escape([p.name,p.variant].filter(Boolean).join(' · '))}</strong><p>${escape(p.sku)}${p.active?'':' · Archived'}</p></td><td>${money(p.price)}</td><td>${p.stock}</td><td>${p.reserved}</td><td>${p.stock-p.reserved} ${p.active&&p.stock-p.reserved<=p.threshold?badge('Low stock'):''}</td><td><div class="actions"><button class="secondary" data-do="edit-product" data-id="${p.id}">Edit</button><button class="secondary" data-do="stock" data-id="${p.id}">Adjust stock</button></div></td></tr>`).join('')}</tbody></table></div></div>`,
     Reports:()=>`<div class="panel"><form data-form="filter" class="filters">${field('From','from',from,'date')}${field('To','to',to,'date')}<button class="secondary">Filter</button></form><div class="stats"><div><small>Verified sales</small><strong>${money(orders.filter(o=>within(o.verified)).reduce((sum,o)=>sum+o.total,0))}</strong></div><div><small>Orders completed</small><strong>${orders.filter(o=>o.events.some(e=>e.label==='Completed'&&within(e.created))).length}</strong></div><div><small>Orders with refunds recorded</small><strong>${orders.filter(o=>o.events.some(e=>e.label==='Refund recorded'&&within(e.created))).length}</strong></div></div><div class="actions">${['orders','inventory','movements'].map(x=>`<a class="secondary" href="/api/admin/${x}.csv">Export ${x} CSV</a>`).join('')}</div><h3>Stock movements</h3><div class="table-wrap"><table><thead><tr><th>Time</th><th>SKU</th><th>Quantity</th><th>Reason</th><th>Order</th></tr></thead><tbody>${admin.movements.filter(m=>within(m.created)).map(m=>`<tr><td>${date(m.created)}</td><td>${escape(m.sku)}</td><td>${m.delta}</td><td>${escape(m.reason)}</td><td>${escape(m.order_id)}</td></tr>`).join('')}</tbody></table></div></div>`,
+    'Temu Deals':()=>ownerDeals(),
     Settings:()=>`<div class="split"><section class="panel"><h2>Shop settings</h2><form data-form="settings">${[['Shop name','name'],['Island','island'],['Bank name','bank'],['Account holder','holder'],['Account number','account'],['Support contact','support'],['Pickup instructions','instructions'],['Payment review hours','hours']].map(([label,key])=>field(label,key,admin.settings[key])).join('')}
     ${checkbox('Enable pickup','pickup',admin.settings.pickup)}${checkbox('Enable delivery','delivery',admin.settings.delivery)}${field('Delivery fee (MVR)','fee',admin.settings.fee/100,'number','min="0" step="0.01" required')}${field('Payment window (minutes)','minutes',admin.settings.minutes,'number','min="1" required')}<button class="primary">Save settings</button></form></section>
     <section class="panel"><h2>Reset an older customer account</h2><p>After confirming the customer’s identity, generate a one-time code and send it to them directly. Guest shoppers do not need a code.</p><form data-form="generate-reset">${field('Customer email','email','','email','required')}<button class="secondary">Generate code</button><output id="reset-code"></output></form></section></div>`
@@ -306,6 +322,7 @@ async function renderPage(){
     if(page==='cart')html=basket();
     else if(page==='checkout')html=checkout();
     else if(page==='categories')html=categoryPage();
+    else if(page==='deals')html=dealsPage();
     else if(page==='you')html=youPage(await api('orders'));
     else if(page==='account')html=account();
     else if(page==='reset')html=auth(true);
@@ -415,6 +432,10 @@ document.addEventListener('submit',async e=>{
         await uploadSlip(order.id,file,progress);await renderPage();notify('Payment slip submitted');break;
       }
       case 'filter':adminQuery=data.query||'';statusFilter=data.status||'';from=data.from;to=data.to;await renderPage();break;
+      case 'temu-deals':{
+        const rows=Array.from({length:20},(_,i)=>Object.fromEntries(['name','category','description','url','image'].map(k=>[k,data[k+i]||''])));
+        await api('admin/temu-deals',{enabled:!!data.enabled,rows});await refresh();await renderPage();notify('Temu deals saved');break;
+      }
       case 'settings':await api('admin/settings',{...data,pickup:!!data.pickup,delivery:!!data.delivery,fee:Math.round(Number(data.fee)*100),minutes:Number(data.minutes)});await refresh();await renderPage();notify('Settings saved');break;
       case 'generate-reset':{const {code}=await api('admin/reset',data);find('#reset-code').textContent=code;break;}
       case 'product':{
