@@ -21,3 +21,7 @@ Customers can shop without an account. At checkout they enter their name, mobile
 ## Local preview
 
 Supply the same two variables in an ignored `.dev.vars` file, then run `npx wrangler dev` from the repository root. Local preview uses a separate database. The owner receives customer password-reset requests through the shop's support contact and can generate one-time codes from **Owner → Settings**.
+
+## Optional Temu affiliate deals
+
+Register directly with Temu, verify your promotion channel and confirm payout availability. In Island Basket, sign in as the owner and open **You → Manage your shop → Manage Temu deals**. The 20 private starter ideas are not actual listings. Add approved referral URLs and optionally authorised photos; check Publish and save when ready. Only linked entries appear publicly; disable publishing to hide the customer section without losing drafts. No stock, prices or checkout are shared with Temu. Orders, delivery, refund and commission eligibility are handled by Temu; monitor earnings in the affiliate portal. Never use a regular Temu account for unauthorised commercial reselling.
