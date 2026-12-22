@@ -23,36 +23,41 @@ window.addEventListener('appinstalled',()=>{
 if('serviceWorker' in navigator){
   navigator.serviceWorker.register('/sw.js').catch(error=>console.warn('App installation setup failed',error));
 }
+const installUserAgent=navigator.userAgent||'';
+const embeddedBrowser=/FBAN|FBAV|FB_IAB|FB4A|Instagram|Messenger/i.test(installUserAgent);
+const android=/Android/i.test(installUserAgent);
+const installPage=new URLSearchParams(location.search).get('install')==='1';
+
+function chromeInstallLink(){
+  const page=new URL(location.pathname,location.origin);
+  page.searchParams.set('install','1');
+  return `intent://${page.host}${page.pathname}${page.search}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(page.href)};end`;
+}
+
 async function installApp(){
   if(installPrompt){
     const prompt=installPrompt;
     installPrompt=null;
-    const result=await prompt.prompt();
-    if(result.outcome==='accepted'){
+    const result=await prompt.prompt()||await prompt.userChoice;
+    if(result?.outcome==='accepted'){
       installed=true;
       document.querySelectorAll('[data-do="install"]').forEach(button=>button.remove());
     }
     return;
   }
-  const ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+  if(embeddedBrowser){
+    const instructions=android
+      ?'If Chrome stays closed, tap the browser’s ⋮ menu and choose Open in browser. Then tap Install app again.'
+      :'Open this page in Safari, tap Share, then choose Add to Home Screen.';
+    dialog(`<h2>Install Island Basket</h2><p>${instructions}</p>`);
+    if(android&&!installPage)location.assign(chromeInstallLink());
+    return;
+  }
+  const ios=/iPhone|iPad|iPod/.test(installUserAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
   const instructions=ios
     ?'In Safari, tap Share, then Add to Home Screen.'
     :'In Chrome, open the ⋮ menu, select Add to Home screen, then tap Install.';
   dialog(`<h2>Install Island Basket</h2><p>${instructions}</p>`);
-}
-const starterDeals=[["Kitchen","Sink organizer"],["Kitchen","Silicone food covers"],["Kitchen","Spice jar organizer"],["Kitchen","Oil dispenser"],["Kitchen","Dish drying mat"],["Storage","Vacuum storage bags"],["Storage","Foldable clothes storage bag"],["Storage","Space-saving hangers"],["Storage","Drawer dividers"],["Storage","Under-bed organizer"],["Bathroom","Drain hair catcher"],["Bathroom","Adhesive shower shelf"],["Bathroom","Soap holder"],["Bathroom","Toothbrush holder"],["Bathroom","Silicone toilet brush"],["Cleaning","Wall-mounted mop holder"],["Cleaning","Microfiber cleaning cloths"],["Cleaning","Window cleaning squeegee"],["Cleaning","Reusable lint remover"],["Cleaning","Flexible dusting brush"]];
-function dealsPage(){
-  const deals=shop.settings.temuDeals||[];
-  const groups=[...new Set(deals.map(d=>d.category))];
-  return heading('Temu Deals','Household finds selected by Island Basket')+
-    `<div class="panel deal-disclosure"><strong>Affiliate disclosure</strong><p>Island Basket may earn a commission from qualifying purchases made through these links. You will complete your purchase on Temu, not Island Basket. Check the current price, delivery location, returns and eligibility on Temu.</p></div>`+
-    (deals.length?groups.map(group=>`<section class="deal-section"><h2>${escape(group)}</h2><div class="deal-grid">${deals.filter(d=>d.category===group).map(d=>`<article class="panel deal-card">${d.image?`<img src="${escape(d.image)}" alt="${escape(d.name)}" loading="lazy" referrerpolicy="no-referrer">`:''}<h3>${escape(d.name)}</h3>${d.description?`<p>${escape(d.description)}</p>`:''}<a class="primary" href="${escape(d.url)}" target="_blank" rel="sponsored noopener noreferrer">View on Temu ↗</a></article>`).join('')}</div></section>`).join(''):'<div class="panel empty"><p>No affiliate deals are available yet.</p><a class="secondary" href="#shop">Back to shop</a></div>');
-}
-function ownerDeals(){
-  const saved=admin.settings.temuDeals||[];
-  const rows=(admin.settings.temuDrafts||starterDeals.map(([category,name])=>({category,name}))).slice();
-  while(rows.length<20)rows.push({});
-  return `<div class="panel"><p>Join the <a href="https://www.temu.com/affiliate_recruit.html" target="_blank" rel="noopener noreferrer">Temu Affiliate Programme</a>, copy your approved product referral links and paste them below. Only entries with a valid Temu link will appear when publishing is enabled. Add images only when you have permission. Prices and checkout remain on Temu.</p><p>${admin.settings.temuEnabled?saved.length:0} published deals. Unlinked entries are private starter ideas.</p><form data-form="temu-deals">${checkbox('Publish Temu Deals on the storefront','enabled',admin.settings.temuEnabled)}<div class="deal-grid">${rows.map((d,i)=>`<fieldset class="deal-edit"><legend>Product ${i+1}</legend>${field('Name','name'+i,d.name)}${field('Category','category'+i,d.category)}${field('Short description','description'+i,d.description)}${field('Temu affiliate URL','url'+i,d.url,'url')}${field('Approved image URL (optional)','image'+i,d.image,'url')}</fieldset>`).join('')}</div><button class="primary">Save Temu deals</button></form></div>`;
 }
 const ownerPages={
   overview:['Overview','Owner dashboard'],orders:['Orders','Order management'],
@@ -129,7 +134,7 @@ async function api(path,data){
   return result;
 }
 const refresh=async()=>{shop=await api('shop');};
-const route=()=>location.hash.slice(1)||'shop';
+const route=()=>location.hash.slice(1)||(installPage?'you':'shop');
 function go(page){if(route()===page)renderPage();else location.hash=page;}
 function persist(){localStorage.setItem('island-cart',JSON.stringify(cart));checkoutKey=null;}
 function dialog(content){dialogs.innerHTML='<button class="close" data-do="close" aria-label="Close">×</button>'+content;if(!dialogs.open)dialogs.showModal();}
