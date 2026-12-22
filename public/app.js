@@ -14,6 +14,8 @@ let installed=matchMedia('(display-mode: standalone)').matches||navigator.standa
 window.addEventListener('beforeinstallprompt',event=>{
   event.preventDefault();
   installPrompt=event;
+  const ready=find('#install-ready');
+  if(ready)ready.hidden=false;
 });
 window.addEventListener('appinstalled',()=>{
   installed=true;
@@ -38,7 +40,14 @@ async function installApp(){
   if(installPrompt){
     const prompt=installPrompt;
     installPrompt=null;
-    const result=await prompt.prompt()||await prompt.userChoice;
+    if(dialogs.open&&find('#install-ready'))dialogs.close();
+    let result;
+    try{result=await prompt.prompt()||await prompt.userChoice;}
+    catch(error){
+      console.warn('Browser installation prompt unavailable',error);
+      showInstallHelp();
+      return;
+    }
     if(result?.outcome==='accepted'){
       installed=true;
       document.querySelectorAll('[data-do="install"]').forEach(button=>button.remove());
@@ -53,11 +62,15 @@ async function installApp(){
     if(android&&!installPage)location.assign(chromeInstallLink());
     return;
   }
+  showInstallHelp();
+}
+
+function showInstallHelp(){
   const ios=/iPhone|iPad|iPod/.test(installUserAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
   const instructions=ios
     ?'In Safari, tap Share, then Add to Home Screen.'
-    :'In Chrome, open the ⋮ menu, select Add to Home screen, then tap Install.';
-  dialog(`<h2>Install Island Basket</h2><p>${instructions}</p>`);
+    :'If the install button doesn’t appear, open Chrome’s ⋮ menu, choose Add to Home screen, then tap Install.';
+  dialog(`<h2>Install Island Basket</h2><p>${instructions}</p><p id="install-ready" ${installPrompt?'':'hidden'}><button class="primary" data-do="install">Install now</button></p>`);
 }
 const ownerPages={
   overview:['Overview','Owner dashboard'],orders:['Orders','Order management'],
